@@ -41,7 +41,13 @@ class XZ1GetupRunner(MjlabOnPolicyRunner):
                     "physics_dt": env.physics_dt,
                 },
             )
-        except (OSError, RuntimeError, ValueError, AssertionError, ImportError) as error:
+        except (
+            OSError,
+            RuntimeError,
+            ValueError,
+            AssertionError,
+            ImportError,
+        ) as error:
             print(f"[WARN] Getup ONNX export failed (training continues): {error!r}")
 
     def load(
@@ -57,9 +63,10 @@ class XZ1GetupRunner(MjlabOnPolicyRunner):
             for key in checkpoint.get("actor_state_dict", {})
         ):
             raise ValueError(
-                "This is a legacy XZ1 FR-Net checkpoint. Replay it with task "
-                "Nazarite-FRNet-Paper-Recovery-XZ1. The Playground getup port "
-                "uses a different actor and action semantics; train it from scratch."
+                "Legacy XZ1 FR-Net checkpoints are incompatible with the "
+                "Playground getup actor and action semantics. The legacy paper "
+                "task has been removed. Use an xz1_getup_flat checkpoint or "
+                "train the current getup task from scratch."
             )
         del checkpoint
         infos = super().load(path, load_cfg, strict, map_location)

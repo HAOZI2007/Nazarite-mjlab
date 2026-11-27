@@ -1,0 +1,62 @@
+#pragma once
+
+#include "deployment/types.hpp"
+#include "him/deployment_config.hpp"
+
+#include <filesystem>
+
+namespace nazarite::xz1::deployment {
+
+struct Config {
+  std::filesystem::path model;
+  std::filesystem::path calibration;
+  std::filesystem::path log;
+  motor::LegDevices ports{"/dev/ttyUSB0", "/dev/ttyUSB1", "/dev/ttyUSB2", "/dev/ttyUSB3"};
+  int motor_baud{6000000};
+  int motor_timeout_ms{5};
+  std::string imu_device{"/dev/ttyUSB4"};
+  int imu_baud{921600};
+  float gyro_scale{0.017453292519943295F};
+  std::array<float, 4> sensor_to_body{1, 0, 0, 0};
+  bool quaternion_inverse{false};
+  std::string gamepad{"none"};
+  // Absolute limits: vx [m/s], vy [m/s], yaw_rate [rad/s].
+  std::array<float, 3> max_command{1.0F, 1.0F, 1.0F};
+  float command_slew{0.5F};  // vx/vy [m/s^2], yaw_rate [rad/s^2].
+
+  // Commanded standing pose, including the training servo's static compensation.
+  Joints stand_target{him::config::kActionOffset};
+  Joints stand_expected{him::config::kDefaultJointPosition};
+  double stand_min_seconds{3};
+  float stand_speed{0.5F};
+  float stand_acceleration{1};
+  double gain_seconds{1.5};
+  float initial_gain_scale{0.1F};
+  float kp_scale{1};
+  float kd_scale{1};
+  double settle_seconds{1};
+  double settle_timeout{15};
+  float settle_position{0.05F};
+  float settle_speed{0.1F};
+  double blend_seconds{1.5};
+  float handover_max_delta{0.5F};
+
+  double startup_timeout{5};
+  int feedback_max_age_ms{60};
+  int imu_max_age_ms{50};
+  int max_cycle_gap_ms{60};
+  int max_consecutive_overruns{3};
+  float max_tilt{0.8F};
+  float max_joint_speed{15};
+  float max_target_speed{10};
+  float max_tracking_error{0.6F};
+  float joint_limit_slack{0.05F};
+  float max_torque{31.7F};
+  float max_driver_temp{70};
+  float max_winding_temp{90};
+};
+
+Config load_config(const std::filesystem::path& path);
+void validate_config(const Config& config);
+
+}  // namespace nazarite::xz1::deployment

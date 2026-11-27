@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>XZ1 电机角度标定</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">SIM2REAL / XZ1</p>
+          <h1>电机角度标定</h1>
+        </div>
+        <div class="connection" id="connection"><span class="dot"></span><span>连接中</span></div>
+      </header>
+
+      <section class="toolbar" aria-label="标定工具栏">
+        <div class="unit-control" role="group" aria-label="显示单位">
+          <span class="toolbar-label">显示单位</span>
+          <button class="unit-button active" data-unit="rad" type="button">rad</button>
+          <button class="unit-button" data-unit="deg" type="button">deg</button>
+        </div>
+        <div class="toolbar-meta"><span id="updated">等待反馈</span><span class="separator">·</span><span>50 Hz</span></div>
+        <button class="generate-button" id="generate" type="button">生成偏置 TXT <span aria-hidden="true">↓</span></button>
+      </section>
+
+      <section class="panel">
+        <div class="panel-heading">
+          <div>
+            <h2>12 路电机</h2>
+            <p>选择电机方向、填写 XML 角度并固定反馈，再生成偏置；空白项输出 null。</p>
+          </div>
+          <div class="legend"><span class="legend-item"><i class="legend-dot ok"></i>反馈正常</span><span class="legend-item"><i class="legend-dot warn"></i>等待反馈</span></div>
+        </div>
+        <div class="direction-guide">
+          <p><strong>方向标定：</strong>先解除固定，手动沿 XML 关节角增大的方向小幅转动，反馈角增大选 <strong>+1 同向</strong>，减小选 <strong>-1 反向</strong>。</p>
+          <p>正方向由 XML 的关节 axis 按右手定则确定；顺/逆时针必须注明观察方向。确认后摆到已知姿态、填写 XML 角度并按“固定”。固定只锁存读数，不锁住电机。</p>
+          <p class="formula">XML 角度 = 方向 × 冻结反馈角度 + 偏置</p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>ID</th><th>关节</th><th>反馈角度</th><th>速度</th><th>XML 角度</th><th>电机方向</th><th>当前偏置</th><th>角度锁存</th><th>状态</th></tr>
+            </thead>
+            <tbody id="motors"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <p class="notice" id="notice" role="status"></p>
+    </main>
+    <script src="/app.js"></script>
+  </body>
+</html>

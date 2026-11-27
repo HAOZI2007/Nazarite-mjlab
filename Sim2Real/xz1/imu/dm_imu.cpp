@@ -235,8 +235,8 @@ ImuSample DmImuSerial::read_sample(int timeout_ms) {
     if (count < 0 && (errno == EAGAIN || errno == EINTR)) continue;
     if (count < 0) throw std::system_error(errno, std::generic_category(), "read IMU");
     auto samples = parser_.feed(bytes.data(), static_cast<std::size_t>(count), monotonic_ns());
+    ImuSample paired{};
     for (const auto& sample : samples) {
-      if (sample.has_angular_velocity && sample.has_quaternion) return sample;
       // Pair adjacent sensor frames by caching the most recent partial sample.
       if (sample.has_angular_velocity) last_gyro_ = sample;
       if (sample.has_quaternion) last_quaternion_ = sample;
@@ -246,12 +246,17 @@ ImuSample DmImuSerial::read_sample(int timeout_ms) {
       if (last_quaternion_.has_quaternion && now > last_quaternion_.timestamp_ns &&
           now - last_quaternion_.timestamp_ns > 50000000ULL) last_quaternion_ = {};
       if (last_gyro_.has_angular_velocity && last_quaternion_.has_quaternion) {
-        last_gyro_.quaternion_body_to_world_wxyz = last_quaternion_.quaternion_body_to_world_wxyz;
-        last_gyro_.has_quaternion = true;
-        last_gyro_.timestamp_ns = std::max(last_gyro_.timestamp_ns, last_quaternion_.timestamp_ns);
-        return last_gyro_;
+        paired = last_gyro_;
+        paired.quaternion_body_to_world_wxyz = last_quaternion_.quaternion_body_to_world_wxyz;
+        paired.has_quaternion = true;
+        // Timestamp the oldest component. A new quaternion must not make an
+        // old gyro appear fresh, and vice versa.
+        paired.timestamp_ns = std::min(last_gyro_.timestamp_ns, last_quaternion_.timestamp_ns);
       }
     }
+    // Consume the complete batch, retaining its newest pair instead of dropping
+    // every frame that followed the first usable pair in this serial read.
+    if (paired.has_angular_velocity && paired.has_quaternion) return paired;
   }
   throw std::runtime_error("timed out waiting for IMU gyro and quaternion frames");
 }

@@ -16,14 +16,15 @@ from sim2sim.shared.camera import FollowCameraConfig, follow_robot
 from sim2sim.shared.config import CONTROL_DT, ROOT
 from sim2sim.shared.gamepad import GamepadController, format_gamepads, list_gamepads
 from sim2sim.shared.him.observation import HIMObservationBuilder
+from sim2sim.shared.keyboard import KeyboardController
 from sim2sim.xz1.him.main import SCENE, XZ1IO
 from sim2sim.xz1.teacher.policy import TeacherHeightScan, TeacherPolicy
 
 RUN = (
     ROOT
-    / "logs/rsl_rl/xz1_wmp_him_teacher/2026-10-30_10-01-18_height_single_10hz_from_him"
+    / "logs/rsl_rl/xz1_wmp_him_teacher/2026-11-24_14-55-18_height_history3_10hz_forward_scan_from_him"
 )
-DEFAULT_POLICY = RUN / "model_13100.pt"
+DEFAULT_POLICY = RUN / "model_11200.pt"
 
 
 def parse_args() -> argparse.Namespace:
@@ -80,6 +81,7 @@ def main() -> None:
     builder = HIMObservationBuilder()
     viewer = None
     gamepad = None
+    keyboard = None
     viewer_threads: set[threading.Thread] = set()
     reset_requested = False
     steps = resets = 0
@@ -103,33 +105,50 @@ def main() -> None:
     started = time.perf_counter()
     try:
         if args.gamepad:
-            gamepad = GamepadController(
-                args.gamepad_device,
-                max_vx=args.max_vx,
-                max_vy=args.max_vy,
-                max_yaw=args.max_yaw,
-                deadzone=args.deadzone,
-                axis_vx=args.axis_vx,
-                axis_vy=args.axis_vy,
-                axis_yaw=args.axis_yaw,
-            )
-            print(f"[XZ1 teacher] gamepad: {gamepad.name} ({gamepad.path})")
-            print(f"[XZ1 teacher] {gamepad.axis_mapping}")
+            try:
+                gamepad = GamepadController(
+                    args.gamepad_device,
+                    max_vx=args.max_vx,
+                    max_vy=args.max_vy,
+                    max_yaw=args.max_yaw,
+                    deadzone=args.deadzone,
+                    axis_vx=args.axis_vx,
+                    axis_vy=args.axis_vy,
+                    axis_yaw=args.axis_yaw,
+                )
+            except RuntimeError as error:
+                if args.gamepad_device or "No gamepad found" not in str(error):
+                    raise
+                keyboard = KeyboardController()
+                print("[XZ1 teacher] no gamepad; keyboard control enabled")
+                print("[XZ1 teacher] WASD moves; left/right arrows turn")
+            if gamepad is not None:
+                print(f"[XZ1 teacher] gamepad: {gamepad.name} ({gamepad.path})")
+                print(f"[XZ1 teacher] {gamepad.axis_mapping}")
         if not args.headless:
             previous_threads = set(threading.enumerate())
             viewer = mujoco.viewer.launch_passive(
                 io.model, io.data, key_callback=on_key
             )
             viewer_threads = set(threading.enumerate()) - previous_threads
-        print(
-            "[XZ1 teacher] left stick vx/vy; right X yaw; Start / R resets robot and history"
+        controls = (
+            "W/S forward; A/D lateral; arrow keys yaw; R resets robot and history"
+            if keyboard is not None
+            else "left stick vx/vy; right X yaw; Start / R resets robot and history"
         )
+        print(f"[XZ1 teacher] {controls}")
         follow_config = FollowCameraConfig()
         deadline = time.perf_counter()
         while viewer is None or viewer.is_running():
             command = (
                 gamepad.poll()
                 if gamepad is not None
+                else keyboard.poll(
+                    max_vx=args.max_vx,
+                    max_vy=args.max_vy,
+                    max_yaw=args.max_yaw,
+                )
+                if keyboard is not None
                 else np.array([args.vx, args.vy, args.yaw], dtype=np.float32)
             )
             if reset_requested or (
@@ -184,6 +203,8 @@ def main() -> None:
                 thread.join(timeout=5.0)
         if gamepad is not None:
             gamepad.close()
+        if keyboard is not None:
+            keyboard.close()
     result = {
         "policy": str(args.policy.resolve()),
         "scene": str(args.scene.resolve()),

@@ -1,12 +1,25 @@
 # XZ1 特权地形教师 / Robocon2027 sim2sim
 
-2026-10-31 默认单帧 10 Hz 模型 `model_13100.pt` 已通过三个 CPU 测试，覆盖
+默认使用 2026-11-24 三帧、10 Hz 高程历史模型 `model_11200.pt`。入口会按
+checkpoint 配置以 10 Hz 更新扫描历史（每 5 个 50 Hz 控制步更新一次），并使用
+Robocon2027 场景和手柄控制。完整赛道和实物手柄操作尚未在该 checkpoint 上验证。
+
+当前默认策略：
+
+```text
+logs/rsl_rl/xz1_wmp_him_teacher/2026-11-24_14-55-18_height_history3_10hz_forward_scan_from_him/model_11200.pt
+```
+
+启动命令和手柄映射见下文。原有单帧模型 `model_13100.pt` 仍可通过 `--policy`
+显式指定。
+
+2026-10-31 单帧 10 Hz 模型 `model_13100.pt` 已通过三个 CPU 测试，覆盖
 扫描几何、采样保持、推理一致性和模拟手柄复位；与保存的 ONNX 连续 21 步
 动作一致。站立 15 秒末端站高约 0.317 m；0.3 m/s 前进 10 秒末端位置约
 `(3.312, 0.002, 0.362)` m，轨迹检查确认高程在每五控制步之间保持。
 完整赛道和本模型的实物手柄操作尚未验证。
 
-默认加载本次单帧、10 Hz 高程训练的固定 checkpoint：
+旧单帧 checkpoint：
 
 ```text
 logs/rsl_rl/xz1_wmp_him_teacher/2026-10-30_10-01-18_height_single_10hz_from_him/model_13100.pt
@@ -29,6 +42,10 @@ cd /home/haozi/桌面/Nazarite-mjlab
 左摇杆控制前后、横移，右摇杆 X 控制转向；Start 或键盘 R 复位机器人、
 步态相位、观测历史和上一动作。没有摔倒自动复位。关闭主窗口退出。
 默认出生点 `(0, 0, 0.30)`，朝向 +X；指令范围各 ±1，单位为 m/s、rad/s。
+
+脚本未检测到手柄时会自动尝试键盘：W/S 前后移动，A/D 左右平移，方向键
+左右控制转向；松开按键即停止对应方向。键盘监听在后台运行，仿真窗口打开后
+即可控制；`R` 仍可复位。
 
 ```bash
 ./Train/Nazarite/run_xz1_teacher_robocon.sh --max-vx 0.5 --max-vy 0.3 --max-yaw 0.5

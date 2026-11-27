@@ -68,20 +68,20 @@
 <geom name="start_zone_2_edge_left_1"  type="box" pos="-6.60 -2.00 0.363" size="0.01 0.08 0.002" rgba="1 0 0 1" contype="0" conaffinity="0"/>
 <geom name="start_zone_2_edge_left_2"  type="box" pos="-6.60 -1.68 0.363" size="0.01 0.08 0.002" rgba="1 0 0 1" contype="0" conaffinity="0"/>
     <geom name="high_wall_00" type="box" size="0.4 0.04 0.15" rgba="0.2 0.5 0.2 1" friction="0.8 0.1 0.1" pos="1.2 2 0.15" euler="0 0 1.5708" />
-    <!-- ===== 梅花桩阵：200x200x200 方块，交错排列，两侧 800x800x200 平台 ===== -->
+    <!-- ===== 梅花桩阵：200x200x100 方块，交错排列，两侧 800x800x100 平台 ===== -->
     <!-- 左平台 -->
-    <geom name="platform_03" type="box" size="0.4 0.4 0.1" rgba="0.2 0.5 0.2 1" friction="0.8 0.1 0.1" pos="3.225 2 0.1" />
+    <geom name="platform_03" type="box" size="0.4 0.4 0.05" rgba="0.2 0.5 0.2 1" friction="0.8 0.1 0.1" pos="3.225 2 0.05" />
     <!-- 右平台 -->
-    <geom name="platform_02" type="box" size="0.4 0.4 0.1" rgba="0.2 0.5 0.2 1" friction="0.8 0.1 0.1" pos="5.925 2 0.1" />
+    <geom name="platform_02" type="box" size="0.4 0.4 0.05" rgba="0.2 0.5 0.2 1" friction="0.8 0.1 0.1" pos="5.925 2 0.05" />
     <!-- 第一排（y=1.9）：靠近左平台距离 400mm，靠近右平台距离 100mm -->
-    <geom name="stepping_stones_01_00" type="box" size="0.1 0.1 0.1" rgba="0.2 0.5 0.2 1" friction="0.8 0.1 0.1" pos="3.825 2.2 0.1" />
-    <geom name="stepping_stones_01_01" type="box" size="0.1 0.1 0.1" rgba="0.2 0.5 0.2 1" friction="0.8 0.1 0.1" pos="4.425 2.2 0.1" />
-    <geom name="stepping_stones_01_02" type="box" size="0.1 0.1 0.1" rgba="0.2 0.5 0.2 1" friction="0.8 0.1 0.1" pos="5.025 2.2 0.1" />
+    <geom name="stepping_stones_01_00" type="box" size="0.1 0.1 0.05" rgba="0.2 0.5 0.2 1" friction="0.8 0.1 0.1" pos="3.825 2.2 0.05" />
+    <geom name="stepping_stones_01_01" type="box" size="0.1 0.1 0.05" rgba="0.2 0.5 0.2 1" friction="0.8 0.1 0.1" pos="4.425 2.2 0.05" />
+    <geom name="stepping_stones_01_02" type="box" size="0.1 0.1 0.05" rgba="0.2 0.5 0.2 1" friction="0.8 0.1 0.1" pos="5.025 2.2 0.05" />
 
     <!-- 第二排（y=2.3）：靠近左平台距离 100mm，靠近右平台距离 400mm -->
-    <geom name="stepping_stones_01_03" type="box" size="0.1 0.1 0.1" rgba="0.2 0.5 0.2 1" friction="0.8 0.1 0.1" pos="4.125 1.8 0.1" />
-    <geom name="stepping_stones_01_04" type="box" size="0.1 0.1 0.1" rgba="0.2 0.5 0.2 1" friction="0.8 0.1 0.1" pos="4.725 1.8 0.1" />
-    <geom name="stepping_stones_01_05" type="box" size="0.1 0.1 0.1" rgba="0.2 0.5 0.2 1" friction="0.8 0.1 0.1" pos="5.325 1.8 0.1" />
+    <geom name="stepping_stones_01_03" type="box" size="0.1 0.1 0.05" rgba="0.2 0.5 0.2 1" friction="0.8 0.1 0.1" pos="4.125 1.8 0.05" />
+    <geom name="stepping_stones_01_04" type="box" size="0.1 0.1 0.05" rgba="0.2 0.5 0.2 1" friction="0.8 0.1 0.1" pos="4.725 1.8 0.05" />
+    <geom name="stepping_stones_01_05" type="box" size="0.1 0.1 0.05" rgba="0.2 0.5 0.2 1" friction="0.8 0.1 0.1" pos="5.325 1.8 0.05" />
     <geom name="platform_04" type="box" size="1.5 0.2 0.05" rgba="0.2 0.5 0.2 1" friction="0.8 0.1 0.1" pos="-2 2 0.05" />
     <!-- ===== 轮胎 05_00 @ (-2.84, -1.72) ===== -->
 <geom name="tire_ring_05_00" type="mesh" mesh="tire_ring_05_mesh" rgba="0.04 0.04 0.04 1"

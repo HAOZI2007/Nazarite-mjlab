@@ -19,8 +19,8 @@ from nazarite.config.train_config.xz1.teacher_env_cfg import (
 class XZ1TeacherActorCfg(RslRlHimActorCfg):
     class_name: str = "nazarite.rl.xz1_teacher:XZ1TerrainTeacherActor"
     scan_group: str = "teacher_scan"
-    scan_history_length: int = 1
-    scan_update_period: float = 0.02
+    scan_history_length: int = XZ1_TEACHER_SCAN_HISTORY_LENGTH
+    scan_update_period: float = XZ1_TEACHER_SCAN_UPDATE_PERIOD
 
 
 @dataclass
@@ -30,7 +30,8 @@ class XZ1TeacherRunnerCfg(RslRlHimRunnerCfg):
 
 
 def xz1_teacher_runner_cfg(
-    scan_history_length: int = 1, scan_update_period: float = 0.02
+    scan_history_length: int = XZ1_TEACHER_SCAN_HISTORY_LENGTH,
+    scan_update_period: float = XZ1_TEACHER_SCAN_UPDATE_PERIOD,
 ) -> XZ1TeacherRunnerCfg:
     """All effective teacher hyperparameters live here, not in HIM factories.
 
@@ -112,7 +113,7 @@ def xz1_teacher_runner_cfg(
 
 
 def xz1_height_history_training_cfg() -> XZ1TeacherRunnerCfg:
-    """One-command single-scan training, initialized from the XZ1 HIM policy."""
+    """One-command three-scan training, initialized from the XZ1 HIM policy."""
     cfg = xz1_teacher_runner_cfg(
         scan_history_length=XZ1_TEACHER_SCAN_HISTORY_LENGTH,
         scan_update_period=XZ1_TEACHER_SCAN_UPDATE_PERIOD,
@@ -123,5 +124,5 @@ def xz1_height_history_training_cfg() -> XZ1TeacherRunnerCfg:
         / "2026-10-25_22-04-31/model_31300.pt"
     )
     cfg.max_iterations = 100_000
-    cfg.run_name = "height_single_10hz_from_him"
+    cfg.run_name = "height_history3_10hz_from_him"
     return cfg

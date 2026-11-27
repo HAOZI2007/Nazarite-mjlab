@@ -16,12 +16,13 @@ from rsl_rl.models import MLPModel
 from tensordict import TensorDict
 
 from mjlab.envs import ManagerBasedRlEnv, mdp
+from mjlab.managers.metrics_manager import MetricsTermCfg
 from mjlab.managers.reward_manager import RewardTermCfg
 from mjlab.rl import RslRlOnPolicyRunnerCfg, RslRlVecEnvWrapper
 from mjlab.sensor import ContactSensor
 from mjlab.tasks.registry import load_env_cfg, load_rl_cfg, load_runner_cls
-from nazarite.config.robot_config.xz1_cfg import get_spec
-from nazarite.mdp.xz1 import getup
+from nazarite.config.robot_config.xz1_cfg import get_spec, get_xz1_cfg
+from nazarite.mdp.xz1 import frnet, getup
 from nazarite.rl.xz1.getup_runner import XZ1GetupRunner
 from nazarite.scripts.xz1.evaluate_frnet_recovery import EvaluateConfig, evaluate
 
@@ -195,7 +196,7 @@ def test_random_drop_bank_covers_rotations_and_soft_joints_without_floor_overlap
     assert bank[:, 5:].std(0).min() > 0.2
 
 
-def test_new_baseline_configuration_is_plain_ppo_and_legacy_is_available():
+def test_getup_configuration_is_plain_ppo():
     cfg = load_env_cfg(TASK)
     play = load_env_cfg(TASK, play=True)
     rl = load_rl_cfg(TASK)
@@ -215,9 +216,38 @@ def test_new_baseline_configuration_is_plain_ppo_and_legacy_is_available():
     assert not play.curriculum
     assert play.rewards["action_rate_l2"].weight == -0.1
     assert play.rewards["joint_torques_l2"].weight == -1e-5
-    legacy = load_env_cfg("Nazarite-FRNet-Paper-Recovery-XZ1")
-    assert "frnet_aux" in legacy.observations
-    assert "recovery" in legacy.curriculum
+    baseline = get_xz1_cfg().articulation
+    articulation = cfg.scene.entities["robot"].articulation
+    assert baseline is not None and articulation is not None
+    assert baseline.actuators[0].delay_max_lag == 9
+    assert articulation.actuators[0].delay_max_lag == 0
+    go2 = load_env_cfg("Nazarite-FRNet-Recovery-Go2")
+    assert "frnet_terrain_height_map" in {sensor.name for sensor in go2.scene.sensors}
+    assert go2.observations["critic"].terms["frnet_mass_target"].params["body_groups"][
+        0
+    ] == ("FL_hip", "FL_thigh", "FL_calf")
+
+
+def test_stable_metric_holds_and_resets_without_ending_episode(monkeypatch):
+    env = _support_env(4)
+    env.extras["frnet_recovery_mask"][-1] = False
+    stable = torch.ones(4, dtype=torch.bool)
+    monkeypatch.setattr(frnet, "stable_recovery_mask", lambda *args, **kwargs: stable)
+    metric = frnet.StableRecoveryMetric(
+        MetricsTermCfg(
+            func=frnet.StableRecoveryMetric, params={"hold_duration_s": 0.04}
+        ),
+        env,
+    )
+    assert metric(env).eq(0).all()
+    assert metric(env).eq(1).all()
+    metric.reset(torch.tensor([0, 2]))
+    torch.testing.assert_close(metric(env), torch.tensor([0.0, 1, 0, 1]))
+    torch.testing.assert_close(
+        metric(env, fallen_only=True), torch.tensor([1.0, 1, 1, 0])
+    )
+    stable[1] = False
+    assert metric(env)[1] == 0
 
 
 def test_cpu_getup_control_schedules_training_and_eval(tmp_path):
@@ -337,7 +367,7 @@ def test_cpu_getup_control_schedules_training_and_eval(tmp_path):
         torch.save(
             {"actor_state_dict": {"mcp_encoder.0.weight": torch.zeros(1)}}, incompatible
         )
-        with pytest.raises(ValueError, match="Nazarite-FRNet-Paper-Recovery-XZ1"):
+        with pytest.raises(ValueError, match="legacy paper task has been removed"):
             runner.load(str(incompatible), map_location="cpu")
         # Exercise automatic episode reset inside the same inference context
         # used by PPO and play (contact-history buffers use inference tensors).

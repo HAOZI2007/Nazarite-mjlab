@@ -41,12 +41,30 @@ target_compile_options(xz1_motor_sequence PRIVATE -Wall -Wextra -Wpedantic)
 add_executable(xz1_gamepad_test remote_controler/gamepad_test.cpp)
 target_link_libraries(xz1_gamepad_test PRIVATE xz1_deploy)
 
+# Local browser-based IM6014 calibration utility. It reuses the same motor
+# transport and keeps the UI/backend under Sim2Real/tools/define_motor.
+add_executable(xz1_motor_calibrator
+  ../tools/define_motor/main.cpp
+  ../tools/define_motor/http_server.cpp
+  ../tools/define_motor/calibration_service.cpp)
+target_link_libraries(xz1_motor_calibrator PRIVATE xz1_deploy Threads::Threads)
+target_compile_options(xz1_motor_calibrator PRIVATE -Wall -Wextra -Wpedantic)
+target_compile_definitions(xz1_motor_calibrator PRIVATE
+  DEFINE_MOTOR_WEB_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/../tools/define_motor/web")
+
+add_executable(xz1_motor_calibration_test
+  ../tools/define_motor/calibration_service_test.cpp
+  ../tools/define_motor/calibration_service.cpp)
+target_link_libraries(xz1_motor_calibration_test PRIVATE xz1_deploy Threads::Threads)
+target_compile_options(xz1_motor_calibration_test PRIVATE -Wall -Wextra -Wpedantic)
+
 get_filename_component(SIM2REAL_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 set(_default_onnxruntime_root
   "${SIM2REAL_ROOT}/sdk/onnxruntime-linux-x64-1.31.1")
 if(NOT EXISTS "${_default_onnxruntime_root}/include/onnxruntime_cxx_api.h")
   set(_default_onnxruntime_root "")
 endif()
+
 set(ONNXRUNTIME_ROOT "${_default_onnxruntime_root}" CACHE PATH
   "ONNX Runtime C++ SDK root directory")
 find_path(ONNXRUNTIME_INCLUDE_DIR onnxruntime_cxx_api.h
@@ -69,6 +87,8 @@ endif()
 
 enable_testing()
 add_test(NAME xz1_deploy_test COMMAND xz1_deploy_test)
+add_test(NAME xz1_motor_calibration_freeze_test
+  COMMAND xz1_motor_calibration_test)
 
 # Optional host-side UART emulation uses only the Python standard library.
 find_package(Python3 COMPONENTS Interpreter QUIET)
@@ -79,4 +99,9 @@ if(Python3_Interpreter_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_async_uart.py
       $<TARGET_FILE:xz1_motor_sequence> $<TARGET_FILE:xz1_async_uart_test_client>)
   set_tests_properties(xz1_async_uart_test PROPERTIES TIMEOUT 60)
+endif()
+
+if(NOT XZ1_SKIP_DEPLOYMENT)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../deployment"
+                   "${CMAKE_CURRENT_BINARY_DIR}/deployment")
 endif()

@@ -27,6 +27,8 @@ class HimObservation {
  public:
   HimObservation();
   void reset();
+  // command = {vx [m/s], vy [m/s], yaw_rate [rad/s]}, each in [-1,1].
+  // Physical command values are copied to the observation without rescaling.
   std::array<float, kObservationDim> build(
       const RobotState& state, const std::array<float, 3>& command,
       const std::array<float, 12>& previous_action);

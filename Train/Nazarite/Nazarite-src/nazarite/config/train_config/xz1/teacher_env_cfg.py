@@ -76,7 +76,8 @@ from nazarite.mdp.shared import terminations as custom_terminations
 from nazarite.mdp.xz1.diagnostics import XZ1CourseDiagnostics
 
 # Teacher-owned environment parameters; changes do not modify the base HIM task.
-XZ1_TEACHER_SCAN_HISTORY_LENGTH = 1  # Latest scan only; no terrain history stack.
+# Keep three 10 Hz scans (the current frame plus the two preceding frames).
+XZ1_TEACHER_SCAN_HISTORY_LENGTH = 3
 XZ1_TEACHER_SCAN_UPDATE_PERIOD = 0.1  # Seconds; independent of 50 Hz control/HIM.
 XZ1_TEACHER_NUM_ENVS = 800
 # Matches the reference Go2 HIM runs (2026-09-28_20-59-53 / 2026-09-29_19-00-44).
@@ -307,8 +308,22 @@ XZ1_TEACHER_TERRAINS_CFG = TerrainGeneratorCfg(
 )
 
 
-SCAN_X = (-0.45, -0.3, -0.15, 0.0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1.05, 1.2)
-SCAN_Y = (-0.75, -0.6, -0.45, -0.3, -0.15, 0.0, 0.15, 0.3, 0.45, 0.6, 0.75)
+# Proposed forward-focused 12x11 grid: x=0.45..1.20 m, y=-0.40..0.40 m.
+SCAN_X = (
+    0.45,
+    0.5181818181818,
+    0.5863636363636,
+    0.6545454545455,
+    0.7227272727273,
+    0.7909090909091,
+    0.8590909090909,
+    0.9272727272727,
+    0.9954545454545,
+    1.0636363636364,
+    1.1318181818182,
+    1.20,
+)
+SCAN_Y = (-0.40, -0.32, -0.24, -0.16, -0.08, 0.0, 0.08, 0.16, 0.24, 0.32, 0.40)
 
 
 @dataclass
@@ -385,8 +400,8 @@ def _scan_update_steps(update_period: float, step_dt: float) -> int:
 def Nazarite_WMP_HIM_Teacher_XZ1(
     play: bool = False,
     *,
-    scan_history_length: int = 1,
-    scan_update_period: float = 0.02,
+    scan_history_length: int = XZ1_TEACHER_SCAN_HISTORY_LENGTH,
+    scan_update_period: float = XZ1_TEACHER_SCAN_UPDATE_PERIOD,
 ):
     """Add an oracle actor input without changing XZ1 HIM or its 244-D critic."""
     if scan_history_length < 1:
@@ -443,8 +458,8 @@ def Nazarite_WMP_HIM_Eval_XZ1(
     reset_y: float = 0.0,
     reset_yaw: float = 0.0,
     command_mode: str = "velocity",
-    scan_history_length: int = 1,
-    scan_update_period: float = 0.02,
+    scan_history_length: int = XZ1_TEACHER_SCAN_HISTORY_LENGTH,
+    scan_update_period: float = XZ1_TEACHER_SCAN_UPDATE_PERIOD,
 ):
     """Fixed nominal benchmark, with no curriculum or oracle command steering.
 

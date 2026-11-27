@@ -7,16 +7,19 @@
 namespace nazarite::xz1::controller {
 
 struct TwistCommand {
-  float vx{0};
-  float vy{0};
-  float yaw_rate{0};
+  float vx{0};        // Forward linear velocity [m/s].
+  float vy{0};        // Lateral linear velocity [m/s].
+  float yaw_rate{0};  // Angular velocity about body Z [rad/s].
   bool reset_requested{false};
+  bool policy_requested{false};
+  bool stop_requested{false};
 };
 
 std::vector<std::string> list_gamepads();
 
 class EvdevGamepad {
  public:
+  // Stick axes in [-1,1] scale to vx/vy [m/s] and yaw_rate [rad/s].
   EvdevGamepad(const std::string& path, float max_vx = 1.0F,
                float max_vy = 1.0F, float max_yaw = 1.0F,
                float deadzone = 0.08F);

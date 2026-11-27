@@ -22,7 +22,7 @@ int main(int argc,char** argv){
       path=paths.front();
     }else{std::cerr<<"Usage: "<<argv[0]<<" [--list | /dev/input/eventX]\n";return 2;}
     nazarite::xz1::controller::EvdevGamepad pad(path);
-    std::cout<<"vx,vy,yaw_rate,reset\n";
+    std::cout<<"vx_m_s,vy_m_s,yaw_rate_rad_s,reset\n";
     while(true){
       const auto cmd=pad.poll();
       std::cout<<cmd.vx<<','<<cmd.vy<<','<<cmd.yaw_rate<<','<<cmd.reset_requested<<'\n';

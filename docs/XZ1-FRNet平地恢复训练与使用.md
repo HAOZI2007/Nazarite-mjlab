@@ -4,7 +4,7 @@
 
 从 2026-11-01 起，`Nazarite-FRNet-Recovery-XZ1` 使用 `mjlab_playground-main` 的 Go1 getup 方案适配 XZ1。保留旧任务名是为了沿用入口；**默认任务现在是普通 PPO 起身基线，不再是论文 FR-Net 网络**。日志改存到 `Train/Nazarite/logs/rsl_rl/xz1_getup_flat/`。
 
-旧 MCP/VAE、论文奖励和成功门控课程保留在 `Nazarite-FRNet-Paper-Recovery-XZ1`，可回放旧 checkpoint，详见《XZ1-FRNet论文基线与旧模型说明.md》。新旧网络和动作语义不同，checkpoint 不能互用；新入口遇到旧模型会提示正确任务名。
+2026-11-21 已移除旧 XZ1 论文版恢复任务及其专用配置、动作和成功门控课程。旧 MCP/VAE 模型与当前起身任务的网络及动作语义不同，不能用当前入口回放或续训。历史 checkpoint 和训练日志保留，需要复现旧方案时可从 Git 历史恢复代码。当前 `xz1_getup_flat` 模型仍可正常回放和续训；Go2 FR-Net 等其他任务继续使用各自的实现。
 
 参考源码位于 `mjlab_playground-main/src/mjlab_playground/getup/`：`getup_env_cfg.py`、`config/go1/{env_cfgs,rl_cfg}.py`、`mdp/{actions,events,rewards,terminations}.py`。Apache-2.0 许可证和来源说明位于 `third_party/mjlab_playground/`。没有安装或修改参考仓库，也没有修改外置 mjlab。
 
@@ -110,14 +110,6 @@ uv run play Nazarite-FRNet-Recovery-XZ1 \
   --num-envs 1 --viewer viser
 ```
 
-旧模型回放：
-
-```bash
-uv run play Nazarite-FRNet-Paper-Recovery-XZ1 \
-  --checkpoint-file logs/rsl_rl/xz1_frnet_recovery_flat/2026-11-01_11-25-23/model_4200.pt \
-  --num-envs 1 --viewer viser
-```
-
 ## 评测恢复能力和抖动
 
 训练 `getup_success` 沿用参考仓库，只要求曾达到近正立和目标高度，不要求持续站稳。训练含 40% 站姿样本，不能把均值当成倒地恢复成功率。
@@ -132,7 +124,7 @@ uv run python -m nazarite.scripts.xz1.evaluate_frnet_recovery \
   --num-envs 64 --horizon-s 10 --stable-duration-s 1
 ```
 
-每类 64 次，测试左侧/右侧/仰卧/趴卧四组标准贴地姿态，以及一组随机下落。前四组沿用旧姿态库便于比较；后者检查训练分布。总成功率按所有组等权汇总；比较旧模型时单独比较共同四组，或加 `--no-include-random-drops`。旧模型评测指定 `--task Nazarite-FRNet-Paper-Recovery-XZ1`。
+每类 64 次，测试左侧/右侧/仰卧/趴卧四组标准贴地姿态，以及一组随机下落。前四组保留原有姿态库，便于与历史评测记录比较；后者检查训练分布。总成功率按所有组等权汇总；只比较四组标准姿态时加 `--no-include-random-drops`。
 
 同 seed 使用同一随机姿态库，换 seed 才能检查新库；单次结果不是无限姿态泛化证明。应同时比较各组成功率、最终站稳率和站立阶段抖动指标。
 
@@ -141,6 +133,6 @@ uv run python -m nazarite.scripts.xz1.evaluate_frnet_recovery \
 - `Train/Nazarite/Nazarite-src/nazarite/config/train_config/xz1/frnet_env_cfg.py`：当前 Playground 迁移配置。
 - `Train/Nazarite/Nazarite-src/nazarite/config/train_config/xz1/frnet_rl_cfg.py`：普通 PPO 参数。
 - `Train/Nazarite/Nazarite-src/nazarite/mdp/xz1/getup.py`：安全随机 reset、相对动作、奖励及诊断。
+- `Train/Nazarite/Nazarite-src/nazarite/mdp/xz1/frnet.py`：当前任务共用的安全姿态几何和站稳指标。
 - `Train/Nazarite/Nazarite-src/nazarite/rl/xz1/getup_runner.py`：误载检查与课程恢复。
-- `Train/Nazarite/Nazarite-src/nazarite/scripts/xz1/evaluate_frnet_recovery.py`：新旧方案评测。
-- `Train/Nazarite/Nazarite-src/nazarite/config/train_config/xz1/frnet_legacy_{env,rl}_cfg.py`：旧 FR-Net 配置。
+- `Train/Nazarite/Nazarite-src/nazarite/scripts/xz1/evaluate_frnet_recovery.py`：起身恢复评测。

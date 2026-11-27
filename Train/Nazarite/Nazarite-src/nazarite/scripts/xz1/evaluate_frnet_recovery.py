@@ -1,4 +1,4 @@
-"""Evaluate XZ1 getup or legacy FR-Net, including standardized fall starts."""
+"""Evaluate XZ1 getup, including standardized fall starts and random drops."""
 
 from __future__ import annotations
 

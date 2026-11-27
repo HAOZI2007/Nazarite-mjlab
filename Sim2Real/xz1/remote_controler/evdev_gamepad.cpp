@@ -81,6 +81,8 @@ EvdevGamepad::~EvdevGamepad(){if(fd_>=0)::close(fd_);}
 TwistCommand EvdevGamepad::poll(){
   input_event events[32];
   bool reset=false;
+  bool policy=false;
+  bool stop=false;
   while(true){
     const auto bytes=::read(fd_,events,sizeof(events));
     if(bytes<0&&(errno==EAGAIN||errno==EWOULDBLOCK))break;
@@ -94,12 +96,16 @@ TwistCommand EvdevGamepad::poll(){
         if(event.code==axis_vx_)value_vx_=event.value;
         if(event.code==axis_vy_)value_vy_=event.value;
         if(event.code==axis_yaw_)value_yaw_=event.value;
-      }else if(event.type==EV_KEY&&event.code==BTN_START&&event.value==1)reset=true;
+      }else if(event.type==EV_KEY&&event.value==1){
+        if(event.code==BTN_START)reset=true;
+        if(event.code==BTN_SOUTH)policy=true;
+        if(event.code==BTN_EAST||event.code==BTN_SELECT)stop=true;
+      }
     }
   }
   return TwistCommand{-normalize(value_vx_,min_vx_,max_axis_vx_,deadzone_)*max_vx_,
                       normalize(value_vy_,min_vy_,max_axis_vy_,deadzone_)*max_vy_,
                       axis_yaw_>=0?normalize(value_yaw_,min_yaw_,max_axis_yaw_,deadzone_)*max_yaw_:0,
-                      reset};
+                      reset,policy,stop};
 }
 }  // namespace nazarite::xz1::controller

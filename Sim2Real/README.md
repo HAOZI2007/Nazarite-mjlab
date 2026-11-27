@@ -141,7 +141,7 @@ Sim2Real/xz1/build/xz1_gamepad_test --list
 Sim2Real/xz1/build/xz1_gamepad_test /dev/input/eventX
 ```
 
-它每 20 ms 打印一行 `vx,vy,yaw_rate,reset`。默认左摇杆 Y 控制前进/后退、左摇杆 X
+它每 20 ms 打印一行 `vx_m_s,vy_m_s,yaw_rate_rad_s,reset`，前两项单位 m/s，第三项 rad/s。默认左摇杆 Y 控制前进/后退、左摇杆 X
 控制横移、右摇杆 X 控制偏航；`BTN_START` 表示复位。按 `Ctrl+C` 退出。这里的
 速度比例是程序默认值，尚未对你的手柄布局和机器人速度做标定。
 
@@ -474,11 +474,54 @@ python -m Sim2Real.xz1_him --hz 50 --iterations 1500
 - **串口或手柄 Permission denied**：这是 Linux 设备权限问题，确认用户属于相应的
   `dialout`（串口）或 `input`（手柄）组后重新登录系统。
 - **模型文件不存在**：检查 ONNX 命令中的模型路径是否和你本机训练输出一致。
-- **程序能编译但机器人不能动**：总线传输层还没有接入完整 HIM 实时控制循环，且实机
-  的方向、零位、关节限制、总线拓扑和硬件急停尚未验证。
+- **程序能编译但机器人不能动**：硬件测试工具与部署主程序是不同入口。整机入口见第 10 节，
+  默认等待操作指令；需要先完成方向/偏置标定、设备配置并验证保护条件。
 
 ## 8. 建议的上手顺序
 
 先编译并跑 `ctest`，再运行 `xz1_him_config` 和零输入 ONNX 测试。然后分别检查手柄、
 IMU 输出，最后在安全夹具/空载条件下测试单个电机。待确认机器人驱动接口、关节映射、
-传感器坐标系和急停方式后，再开发并验证 12 路闭环控制程序。
+传感器坐标系和急停方式后，再按第 10 节进行只读推理、支撑站立和整机闭环验证。
+
+## 9. 网页电机角度标定
+
+标定网页位于 [`tools/define_motor/`](tools/define_motor/)，复用同一套 IM6014 异步读取
+驱动。它只读取反馈并发送 STOP，不发送运动目标。四路模块按 `FL、FR、RR、RL` 传入，
+对应全局电机 ID `0–11`：
+
+```bash
+cd /home/haozi/桌面/Nazarite-mjlab/Sim2Real
+cmake --build xz1/build -j2
+./xz1/build/xz1_motor_calibrator \
+  --output-dir tools/define_motor/output \
+  /dev/ttyUSB0 /dev/ttyUSB1 /dev/ttyUSB2 /dev/ttyUSB3
+```
+
+打开 `http://127.0.0.1:8080`。网页可在 rad/deg 间切换显示，XML 角度留空时输出
+`null`。每个 ID 可以选择方向 `+1 同向 / -1 反向`：沿 XML 关节正方向小幅转动时，
+反馈增大选 `+1`，反馈减小选 `-1`。生成文件使用
+`offset_rad = xml_angle_rad - sign * frozen_feedback_angle_rad`，同时保留
+弧度和角度两套列。完整架构、`--mock` 页面验收命令和输出格式见该目录的 README。
+每个填写了 XML 角度的 ID 必须明确选择方向并按“固定”；TXT 包含 `sign` 列，偏置使用后端锁存的反馈角，而非生成
+瞬间的新反馈。按“解除”后恢复实时读数，需要重新固定才能为该 ID 生成偏置。
+
+## 10. XZ1-HIM 完整 50 Hz 部署入口
+
+主程序在 [`deployment/`](deployment/)，模型存放于 `deployment/load_model/`。
+配置、标定读取、启动状态机、后台硬件接口和日志按模块分类，复用 `xz1/` 的驱动。
+完整参数和操作说明见 [`deployment/README.md`](deployment/README.md)。
+
+下面命令从 `Sim2Real` 目录执行：
+
+```bash
+cmake -S deployment -B deployment/build -DCMAKE_BUILD_TYPE=Release
+cmake --build deployment/build -j2
+./deployment/build/xz1_him_deploy --mock --auto-start --seconds 12
+```
+
+实机前先编辑 `deployment/configs/xz1_him.conf`，将网页导出的完整真实标定 TXT 放到
+`deployment/calibration/motor_offsets.txt`。依次使用 `--check` 检查配置和模型、
+`--dry-run` 读取实机状态推理（仅发送 STOP），最后 `--run` 进入待机。
+键盘 `1` 启动平滑站立，ready 后 `2` 接管 HIM，空格/q/Ctrl+C 停止；手柄为
+Start、A、B/Back。站立发送目标与承重反馈的到位参考分别配置，不要求二者数值相等。
+新程序已接通软件闭环，但尚未完成真实机器人承重站立和行走验证。

@@ -75,8 +75,8 @@ Sim2Real/xz1/build/xz1_gamepad_test /dev/input/eventX
 ```
 
 Use `--move DELTA_RAD KP KD SECONDS` only for the single-motor test, with the
-motor unloaded. A 12-motor asynchronous RS-485 transport is now available, but
-it is not yet connected to the HIM policy loop. Per-joint directions, encoder
+motor unloaded. A complete 50 Hz policy entry point is now available in
+[`../deployment/`](../deployment/README.md), using this transport. Per-joint directions, encoder
 zeros, actuator limits and emergency-stop wiring still need hardware
 calibration and verification.
 

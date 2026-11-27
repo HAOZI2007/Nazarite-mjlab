@@ -27,7 +27,9 @@ OnnxPolicy::OnnxPolicy(const std::string& model_path)
   const auto output_info=output_type.GetTensorTypeAndShapeInfo();
   const auto in_shape=input_info.GetShape(),out_shape=output_info.GetShape();
   if(input_info.GetElementType()!=ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT||in_shape.size()!=2||in_shape[1]!=282||
-     output_info.GetElementType()!=ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT||out_shape.size()!=2||out_shape[1]!=12){
+     (in_shape[0]>0&&in_shape[0]!=1)||
+     output_info.GetElementType()!=ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT||out_shape.size()!=2||out_shape[1]!=12||
+     (out_shape[0]>0&&out_shape[0]!=1)){
     const auto show=[](const std::vector<std::int64_t>& shape){std::string result="[";for(std::size_t i=0;i<shape.size();++i){if(i)result+=",";result+=std::to_string(shape[i]);}return result+"]";};
     throw std::runtime_error("XZ1-HIM expected float [batch,282]->[batch,12], got type "+
       std::to_string(input_info.GetElementType())+" "+show(in_shape)+" -> type "+
@@ -54,8 +56,10 @@ OnnxPolicy::OnnxPolicy(const std::string& model_path)
     std::string text(value.get());std::size_t begin=0;
     for(std::size_t i=0;i<12;++i){
       const auto end=text.find(',',begin);
-      const float parsed=std::stof(text.substr(begin,end-begin));
-      if(std::abs(parsed-contract.second[i])>5.1e-4F)
+      const auto token=text.substr(begin,end-begin);
+      std::size_t used=0;
+      const float parsed=std::stof(token,&used);
+      if(used!=token.size()||!std::isfinite(parsed)||std::abs(parsed-contract.second[i])>5.1e-4F)
         throw std::runtime_error(std::string("HIM metadata mismatch: ")+contract.first);
       begin=end==std::string::npos?text.size():end+1;
     }

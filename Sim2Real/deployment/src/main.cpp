@@ -1,0 +1,232 @@
+#include "deployment/calibration.hpp"
+#include "deployment/controller.hpp"
+#include "deployment/operator_input.hpp"
+#include "deployment/robot_io.hpp"
+#include "deployment/telemetry.hpp"
+#include "him/onnx_policy.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <csignal>
+#include <iomanip>
+#include <iostream>
+#include <stdexcept>
+#include <thread>
+#include <vector>
+
+#ifndef XZ1_DEPLOYMENT_CONFIG
+#define XZ1_DEPLOYMENT_CONFIG "configs/xz1_him.conf"
+#endif
+
+namespace {
+volatile std::sig_atomic_t interrupted = 0;
+void on_signal(int) { interrupted = 1; }
+
+struct StopGuard {
+  nazarite::xz1::deployment::RobotIO& robot;
+  ~StopGuard() { robot.stop(); }
+};
+
+struct Options {
+  std::filesystem::path config{XZ1_DEPLOYMENT_CONFIG};
+  std::filesystem::path model;
+  std::string mode;
+  bool auto_start{false};
+  double seconds{0};
+};
+
+void help() {
+  std::cout << "Usage: xz1_him_deploy --mock|--dry-run|--run|--check [options]\n"
+            << "  --config PATH     Hardware/startup/safety configuration\n"
+            << "  --model PATH      Override ONNX model (relative to current directory)\n"
+            << "  --seconds N       Stop after N seconds; default 0 means until STOP\n"
+            << "  --auto-start      Mock only: exercise standing and HIM automatically\n"
+            << "--mock: synthetic sensors and motor follower, real ONNX inference\n"
+            << "--dry-run: real sensors and inference; motors receive STOP frames only\n"
+            << "--run: real motors; waits for operator before enabling\n"
+            << "--check: validate config/model/calibration; never open devices\n"
+            << "Keys: 1=stand, 2=HIM (after ready), space/q/Esc=STOP and exit\n"
+            << "Gamepad: Start=stand, A=HIM, B/Back=STOP. Ctrl+C also sends STOP.\n";
+}
+
+Options options(int argc, char** argv) {
+  Options result;
+  for (int i = 1; i < argc; ++i) {
+    const std::string arg = argv[i];
+    if (arg == "--mock" || arg == "--dry-run" || arg == "--run" || arg == "--check") {
+      if (!result.mode.empty()) throw std::invalid_argument("select exactly one mode");
+      result.mode = arg;
+    } else if (arg == "--auto-start") result.auto_start = true;
+    else if (arg == "--config" || arg == "--model" || arg == "--seconds") {
+      if (++i >= argc) throw std::invalid_argument("missing value for " + arg);
+      if (arg == "--config") result.config = argv[i];
+      else if (arg == "--model") result.model = std::filesystem::absolute(argv[i]);
+      else {
+        std::size_t used = 0;
+        const std::string text = argv[i];
+        result.seconds = std::stod(text, &used);
+        if (used != text.size() || !std::isfinite(result.seconds) || result.seconds <= 0) {
+          throw std::invalid_argument("--seconds must be positive and finite");
+        }
+      }
+    } else throw std::invalid_argument("unknown option: " + arg);
+  }
+  if (result.mode.empty()) throw std::invalid_argument("select --mock, --dry-run, --run or --check");
+  if (result.auto_start && result.mode != "--mock") throw std::invalid_argument("--auto-start is mock only");
+  return result;
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+  namespace d = nazarite::xz1::deployment;
+  namespace h = nazarite::xz1::him;
+  if (argc == 1 || (argc == 2 && std::string(argv[1]) == "--help")) { help(); return 0; }
+  std::unique_ptr<d::RobotIO> robot;
+  try {
+    const auto args = options(argc, argv);
+    auto config = d::load_config(args.config);
+    if (!args.model.empty()) config.model = args.model;
+    const bool mock = args.mode == "--mock";
+    const bool dry_run = args.mode == "--dry-run";
+    std::cout << "mode=" << args.mode << " control_hz=50 model=" << config.model
+              << "\nconfig=" << std::filesystem::absolute(args.config)
+              << "\nlog=" << config.log << '\n';
+    h::OnnxPolicy policy(config.model.string());
+    d::Calibration calibration = mock ? d::Calibration::identity_for_mock()
+                                     : d::Calibration::load(config.calibration);
+    h::HimObservation warmup;
+    h::RobotState rest;
+    rest.joint_position_rad = h::config::kDefaultJointPosition;
+    const auto rest_observation = warmup.build(rest, {0, 0, 0}, {});
+    for (int i = 0; i < 100; ++i) (void)policy.infer(rest_observation);
+    if (args.mode == "--check") {
+      std::cout << "config, 12-motor calibration, ONNX metadata and warmup: OK; no devices opened\n";
+      return 0;
+    }
+    d::OperatorInput operator_input(config, mock);
+    if (args.mode == "--run" && !operator_input.available()) {
+      throw std::runtime_error("--run requires an interactive terminal or configured gamepad");
+    }
+    d::Telemetry telemetry(config.log);
+    std::signal(SIGINT, on_signal);
+    std::signal(SIGTERM, on_signal);
+    robot = mock ? d::make_mock_io() : d::make_hardware_io(config, calibration, !dry_run);
+    StopGuard stop_guard{*robot};  // Runs before telemetry teardown on every exit.
+
+    const auto startup = d::Clock::now();
+    while (true) {
+      const auto state = robot->read();
+      if (!state.error.empty()) throw std::runtime_error(state.error);
+      if (state.ready) break;
+      if (interrupted || operator_input.poll().stop) { robot->stop(); return 0; }
+      if (std::chrono::duration<double>(d::Clock::now() - startup).count() > config.startup_timeout) {
+        throw std::runtime_error("startup timed out: need fresh feedback from all 12 motors and IMU");
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+
+    auto control_config = config;
+    if (mock) {
+      // Mock has no weight/contact forces, so its feedback settles at the
+      // commanded target instead of the loaded training equilibrium pose.
+      control_config.stand_expected = config.stand_target;
+      std::cout << "mock: unloaded position follower; settle reference uses stand.target\n";
+    }
+    d::Controller controller(control_config, [&](const d::Observation& obs) { return policy.infer(obs); });
+    h::HimObservation shadow_observation;
+    d::Joints shadow_action{};
+    std::cout << (dry_run ? "STOP-only shadow inference; no motor enables.\n" :
+        "Waiting: 1/Start=stand; after ready 2/A=HIM; space/q/B/Back=STOP.\n");
+    const auto begin = d::Clock::now();
+    auto next = begin;
+    constexpr auto period = std::chrono::milliseconds(20);
+    std::uint64_t cycles = 0, overruns = 0;
+    int consecutive = 0;
+    double total_work = 0, max_work = 0, last_seconds = -1;
+    std::vector<double> inference_times;
+    inference_times.reserve(30000);
+    bool auto_stand = false;
+    bool auto_policy = false;
+    while (!interrupted) {
+      const auto tick = d::Clock::now();
+      const double elapsed = std::chrono::duration<double>(tick - begin).count();
+      if (args.seconds > 0 && elapsed >= args.seconds) break;
+      auto input = operator_input.poll();
+      if (input.stop) break;
+      if (args.auto_start && !auto_stand) { input.stand = true; auto_stand = true; }
+      if (args.auto_start && controller.stage() == d::Stage::Ready && !auto_policy) {
+        input.policy = true; auto_policy = true;
+      }
+      const auto state = robot->read();
+      d::Output output;
+      if (dry_run) {
+        // Reuse all state guards without simulating a standing trajectory on a
+        // stationary real robot. Only the hypothetical policy targets are logged.
+        d::Input idle;
+        (void)controller.step(state, idle, elapsed);
+        const auto obs = shadow_observation.build(state.robot, input.velocity, shadow_action);
+        const auto started = d::Clock::now();
+        shadow_action = policy.infer(obs);
+        output = d::Output{};
+        output.stage = d::Stage::Policy;
+        output.action = shadow_action;
+        output.command = input.velocity;
+        output.target = shadow_observation.targets(shadow_action).position_rad;
+        output.inference_ms = std::chrono::duration<double, std::milli>(d::Clock::now() - started).count();
+        shadow_observation.advance();
+      } else output = controller.step(state, input, elapsed);
+
+      // A long inference must not refresh the motor watchdog with an old state.
+      const auto before_write = d::Clock::now();
+      if (before_write - tick >= period ||
+          (last_seconds >= 0 && elapsed - last_seconds > config.max_cycle_gap_ms / 1000.0)) {
+        throw std::runtime_error("cycle exceeded 20 ms before command submission");
+      }
+      if (interrupted) break;
+      if (!mock) {
+        if (before_write - state.imu_time > std::chrono::milliseconds(config.imu_max_age_ms)) {
+          throw std::runtime_error("IMU expired during control calculation");
+        }
+        for (const auto& stamp : state.motors.feedback_time) {
+          if (before_write - stamp > std::chrono::milliseconds(config.feedback_max_age_ms)) {
+            throw std::runtime_error("motor feedback expired during control calculation");
+          }
+        }
+      }
+      if (telemetry.failed()) throw std::runtime_error("telemetry writer failed");
+      robot->write(output);
+      const double work = std::chrono::duration<double, std::milli>(d::Clock::now() - tick).count();
+      total_work += work;
+      max_work = std::max(max_work, work);
+      ++cycles;
+      last_seconds = elapsed;
+      if (output.stage == d::Stage::Blending || output.stage == d::Stage::Policy) {
+        if (inference_times.size() < 30000) inference_times.push_back(output.inference_ms);
+      }
+      telemetry.push({elapsed, work, state, output});
+      next += period;
+      const auto done = d::Clock::now();
+      if (done > next) {
+        ++overruns;
+        if (++consecutive >= config.max_consecutive_overruns) throw std::runtime_error("repeated deadline overruns");
+        // Never execute catch-up bursts. Start a fresh period after this miss.
+        next = done + period;
+      } else consecutive = 0;
+      std::this_thread::sleep_until(next);
+    }
+    robot->stop();  // STOP before joining/flushing the telemetry writer.
+    const double wall = std::chrono::duration<double>(d::Clock::now() - begin).count();
+    std::sort(inference_times.begin(), inference_times.end());
+    const double p95 = inference_times.empty() ? 0 : inference_times[(inference_times.size() - 1) * 95 / 100];
+    std::cout << std::fixed << std::setprecision(4)
+              << "STOP completed; cycles=" << cycles << " actual_hz=" << cycles / wall
+              << " mean_work_ms=" << (cycles ? total_work / cycles : 0)
+              << " max_work_ms=" << max_work << " inference_p95_ms=" << p95
+              << " overruns=" << overruns << " dropped_logs=" << telemetry.dropped() << '\n';
+    return 0;
+  } catch (const std::exception& e) {
+    if (robot) robot->stop();
+    std::cerr << "deployment stopped: " << e.what() << '\n';
+    return 1;
+  }
+}

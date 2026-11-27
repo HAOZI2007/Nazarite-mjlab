@@ -4,6 +4,7 @@ import importlib
 
 import pytest
 
+from mjlab.rl import RslRlOnPolicyRunnerCfg
 from mjlab.tasks.registry import list_tasks, load_env_cfg, load_rl_cfg, load_runner_cls
 
 EXPECTED_TASKS = {
@@ -15,7 +16,6 @@ EXPECTED_TASKS = {
     "Nazarite-FRNet-Recovery-Go2",
     "Nazarite-FRNet-Recovery-Terrain-Go2",
     "Nazarite-FRNet-Recovery-XZ1",
-    "Nazarite-FRNet-Paper-Recovery-XZ1",
     "Nazarite-Velocity-Flat-XZ1-WTW",
     "Nazarite-HIM-Complex-Terrain-XZ1",
     "Nazarite-WMP-HIM-Collect-XZ1",
@@ -26,12 +26,16 @@ EXPECTED_TASKS = {
 
 def test_retained_tasks_and_both_configurations_are_available():
     assert {t for t in list_tasks() if t.startswith("Nazarite-")} == EXPECTED_TASKS
+    with pytest.raises(KeyError, match="Nazarite-FRNet-Paper-Recovery-XZ1"):
+        load_env_cfg("Nazarite-FRNet-Paper-Recovery-XZ1")
     for task in EXPECTED_TASKS:
         train = load_env_cfg(task)
         play = load_env_cfg(task, play=True)
         assert train is not play
         assert train.actions and play.actions
-        assert load_rl_cfg(task).actor is not None
+        rl = load_rl_cfg(task)
+        assert isinstance(rl, RslRlOnPolicyRunnerCfg)
+        assert rl.actor is not None
         assert load_runner_cls(task) is not None
 
 
