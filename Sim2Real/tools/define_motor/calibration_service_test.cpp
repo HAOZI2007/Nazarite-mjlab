@@ -47,8 +47,7 @@ int main() {
       if (line.empty() || line.front() == '#') continue;
       std::istringstream fields(line);
       std::size_t id;
-      std::string sign, xml, offset, xml_deg, offset_deg, source;
-      double measured, measured_deg;
+      std::string sign, measured, xml, offset, measured_deg, xml_deg, offset_deg, source;
       if (!(fields >> id >> sign >> measured >> xml >> offset >> measured_deg >>
             xml_deg >> offset_deg >> source) || id != count++) {
         throw std::runtime_error("invalid calibration export columns");
@@ -56,16 +55,20 @@ int main() {
       if (id < 2) {
         const int direction = std::stoi(sign);
         const double bias = std::stod(offset);
+        const double measured_rad = std::stod(measured);
+        const double measured_degrees = std::stod(measured_deg);
         if (direction != *directions[id] || source != "frozen" ||
-            std::abs(measured - before[id].angle_rad) > 1e-8 ||
-            std::abs(direction * measured + bias - *xml_angles[id]) > 1e-8 ||
-            std::abs(direction * (*xml_angles[id] - bias) - measured) > 1e-8 ||
+            std::abs(measured_rad - before[id].angle_rad) > 1e-8 ||
+            std::abs(direction * measured_rad + bias - *xml_angles[id]) > 1e-8 ||
+            std::abs(direction * (*xml_angles[id] - bias) - measured_rad) > 1e-8 ||
+            std::abs(measured_degrees - measured_rad * 180.0 / 3.14159265358979323846) > 1e-6 ||
             std::abs(std::stod(offset_deg) - bias * 180.0 / 3.14159265358979323846) > 1e-6) {
           throw std::runtime_error("export must map both motor directions to XML and back");
         }
-      } else if (sign != "null" || xml != "null" || offset != "null" ||
-                 xml_deg != "null" || offset_deg != "null" || source != "live") {
-        throw std::runtime_error("unfilled calibration must export null");
+      } else if (sign != "null" || measured != "null" || xml != "null" || offset != "null" ||
+                 measured_deg != "null" || xml_deg != "null" || offset_deg != "null" ||
+                 source != "null") {
+        throw std::runtime_error("uncalibrated motor rows must export null");
       }
     }
     if (count != motor::kXz1MotorCount) throw std::runtime_error("export needs all IDs");

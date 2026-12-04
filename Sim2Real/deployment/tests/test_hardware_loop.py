@@ -23,8 +23,8 @@ import unittest
 
 
 BINARY = str(Path(sys.argv.pop(1)).resolve())
-STANCE = [0, 0.8483, -1.5640, 0, 0.8481, -1.5624,
-          0, 0.8478, -1.5427, 0, 0.8480, -1.5450]
+STANCE = [-0.066957, 0.880752, -1.692538, 0.060081, 0.875472, -1.697925,
+          0.098188, 0.893905, -1.629242, -0.105410, 0.894866, -1.609567]
 GEAR = 38 / 3
 
 
@@ -70,7 +70,10 @@ def constant_policy(path):
         "action_scale": ",".join(["0.25"] * 12),
         "joint_stiffness": ",".join(["32", "32", "35"] * 4),
         "joint_damping": ",".join(["1.9", "1.9", "1.8"] * 4),
-        "default_joint_pos": ",".join(["0", "0.83", "-1.7404"] * 4),
+        "default_joint_pos": ",".join([
+            "0", "0.83", "-1.8702673", "0", "0.83", "-1.8604886",
+            "0", "0.83", "-1.8705986", "0", "0.83", "-1.8635421",
+        ]),
     }
     for key, value in metadata.items():
         model += field(14, field(1, key) + field(2, value))

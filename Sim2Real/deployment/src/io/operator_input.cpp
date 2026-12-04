@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <unistd.h>
 
-namespace nazarite::xz1::deployment {
+namespace nazarite::deployment {
 
 OperatorInput::OperatorInput(const Config& config, bool mock) {
   if (!mock && config.gamepad != "none") {
@@ -55,4 +55,4 @@ Input OperatorInput::poll() {
   return result;
 }
 
-}  // namespace nazarite::xz1::deployment
+}  // namespace nazarite::deployment

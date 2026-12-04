@@ -1,11 +1,11 @@
-#include "xz1_him.hpp"
-#include "deployment_config.hpp"
+#include "deployment/him.hpp"
+#include "deployment/xz2_profile.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
-namespace nazarite::xz1::him {
+namespace nazarite::him {
 namespace {
 constexpr float kPi = 3.14159265358979323846F;
 void require_finite(float value, const char* name) {
@@ -13,15 +13,23 @@ void require_finite(float value, const char* name) {
 }
 }  // namespace
 
-HimObservation::HimObservation() { reset(); }
+HimObservation::HimObservation(std::array<float, 12> default_position,
+                               std::array<float, 12> action_offset,
+                               std::array<float, 12> action_scale,
+                               std::array<float, 12> joint_lower,
+                               std::array<float, 12> joint_upper,
+                               float control_dt, float phase_period)
+    : default_position_(default_position), action_offset_(action_offset),
+      action_scale_(action_scale), joint_lower_(joint_lower), joint_upper_(joint_upper),
+      control_dt_(control_dt), phase_period_(phase_period) { reset(); }
 void HimObservation::reset() {
   for (auto& frame : history_) frame.fill(0);
   phase_ = 0;
   initialized_ = false;
 }
-const std::array<float, 12>& HimObservation::action_offset() const noexcept { return config::kActionOffset; }
-const std::array<float, 12>& HimObservation::action_scale() const noexcept { return config::kActionScale; }
-const std::array<float, 12>& HimObservation::default_joint_position() const noexcept { return config::kDefaultJointPosition; }
+const std::array<float, 12>& HimObservation::action_offset() const noexcept { return action_offset_; }
+const std::array<float, 12>& HimObservation::action_scale() const noexcept { return action_scale_; }
+const std::array<float, 12>& HimObservation::default_joint_position() const noexcept { return default_position_; }
 
 std::array<float, kObservationDim> HimObservation::build(
     const RobotState& state, const std::array<float, 3>& command,
@@ -46,7 +54,7 @@ std::array<float, kObservationDim> HimObservation::build(
     require_finite(state.joint_position_rad[i], "joint position must be finite");
     require_finite(state.joint_velocity_rad_s[i], "joint velocity must be finite");
     require_finite(previous_action[i], "previous action must be finite");
-    frame[11+i]=state.joint_position_rad[i]-config::kDefaultJointPosition[i];
+    frame[11+i]=state.joint_position_rad[i]-default_position_[i];
     frame[23+i]=state.joint_velocity_rad_s[i];
     frame[35+i]=std::clamp(previous_action[i],-10.0F,10.0F);
   }
@@ -58,18 +66,18 @@ std::array<float, kObservationDim> HimObservation::build(
   for(std::size_t i=0;i<kHistorySize;++i) std::copy(history_[i].begin(),history_[i].end(),result.begin()+static_cast<std::ptrdiff_t>(i*kFrameDim));
   return result;
 }
-void HimObservation::advance() { phase_=std::fmod(phase_+config::kControlDt/config::kPhasePeriod,1.0F); }
+void HimObservation::advance() { phase_=std::fmod(phase_+control_dt_/phase_period_,1.0F); }
 
 JointTargets HimObservation::targets(const std::array<float,12>& raw_action) const {
   JointTargets result;
   for(std::size_t i=0;i<12;++i) {
     require_finite(raw_action[i],"policy action must be finite");
     const float action=std::clamp(raw_action[i],-10.0F,10.0F);
-    result.position_rad[i]=config::kActionOffset[i]+config::kActionScale[i]*action;
-    if(result.position_rad[i]<config::kJointLower[i] || result.position_rad[i]>config::kJointUpper[i])
-      throw std::out_of_range("policy joint target exceeds XZ1 MJCF joint range");
-    result.kp[i]=config::kKp[i]; result.kd[i]=config::kKd[i];
+    result.position_rad[i]=action_offset_[i]+action_scale_[i]*action;
+    if(result.position_rad[i]<joint_lower_[i] || result.position_rad[i]>joint_upper_[i])
+      throw std::out_of_range("policy joint target exceeds XZ2 MJCF joint range");
+    result.kp[i]=xz2_config::kKp[i]; result.kd[i]=xz2_config::kKd[i];
   }
   return result;
 }
-}  // namespace nazarite::xz1::him
+}  // namespace nazarite::him

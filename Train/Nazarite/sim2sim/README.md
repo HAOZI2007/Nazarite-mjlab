@@ -5,6 +5,8 @@ XZ1 HIM + WMP 视觉学生（actor + World Model）见
 [XZ1 WMP sim2sim 操作说明](XZ1_WMP_ROBOCON.md)。
 XZ1 特权地形教师（默认 stage2_fixed_curriculum/model_2499.pt）见
 [XZ1 教师 sim2sim 操作说明](XZ1_TEACHER_ROBOCON.md)。
+XZ2 HIM + Robocon2027 场景和手柄/键盘启动见
+[XZ2 操作说明](XZ2_ROBOCON.md)。
 
 `sim2sim/` 是 Nazarite Go2 策略的独立 MuJoCo 推理与可视化程序。它不重新
 创建 mjlab 的 ManagerBased 环境，而是直接读取 Go2 XML，构造一个简化平面，
@@ -30,12 +32,14 @@ sim2sim/
 ├── shared/          # MuJoCo IO、控制契约、手柄、相机、HIM 观测/策略
 ├── go2/             # main.py、baseline/、wtw/
 ├── xz1/             # him/、teacher/、wmp/
+├── xz2/him/         # XZ2 HIM Robocon 部署
 ├── tests/           # 部署回归测试
 └── assets/          # Robocon 场景
 ```
 
 新入口：`python -m sim2sim.go2.main`、`python -m sim2sim.xz1.him.main`、
 `python -m sim2sim.xz1.teacher.main`、`python -m sim2sim.xz1.wmp.main`。
+XZ2 入口为 `python -m sim2sim.xz2.him.main`。
 旧入口保留为兼容转发，详见 [目录管理说明](../../../docs/框架目录管理说明.md)。
 
 

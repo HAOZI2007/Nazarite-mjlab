@@ -5,7 +5,7 @@
 #include <sstream>
 #include <stdexcept>
 
-namespace nazarite::xz1::deployment {
+namespace nazarite::deployment {
 namespace {
 double finite_number(const std::string& value) {
   std::size_t used = 0;
@@ -92,4 +92,4 @@ motor::MotorCommands motor_commands(const Output& output, const Calibration& cal
   return commands;
 }
 
-}  // namespace nazarite::xz1::deployment
+}  // namespace nazarite::deployment

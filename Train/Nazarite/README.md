@@ -87,6 +87,7 @@ Train/Nazarite/mjlab/.venv/bin/python
 | `Nazarite-WMP-HIM-Complex-Terrain-Go2` | WMP + HIM 复杂地形。 |
 | `Nazarite-Velocity-Flat-XZ1-WTW` | XZ1 WTW 平地。 |
 | `Nazarite-HIM-Complex-Terrain-XZ1` | XZ1 HIM 障碍地形。 |
+| `Nazarite-HIM-Complex-Terrain-XZ2` | XZ2 独立 HIM 障碍地形；5 ms × 4，配置见 `Nazarite-src/nazarite/HIM/xz2/`。 |
 | `Nazarite-WMP-HIM-Collect-XZ1` | XZ1 教师数据采集。 |
 | `Nazarite-WMP-HIM-Teacher-XZ1` | XZ1 特权地形教师。 |
 | `Nazarite-WMP-HIM-Eval-XZ1` | XZ1 地形评估。 |

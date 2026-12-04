@@ -3,11 +3,13 @@
 #include "../../xz1/motor_control/async_motor_system.hpp"
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 
 namespace nazarite::xz1::calibration {
 
@@ -47,10 +49,18 @@ class MotorCalibrationService {
                                 const MotorDirections& directions);
 
  private:
-  std::unique_ptr<motor::AsyncMotorSystem> bus_;
+  void poll_leg(std::size_t leg) noexcept;
+
+  std::array<std::unique_ptr<motor::Connection>, motor::kXz1LegCount> connections_{};
+  std::array<std::thread, motor::kXz1LegCount> workers_{};
+  std::atomic<bool> stopping_{false};
   bool mock_{false};
   std::string output_dir_;
-  mutable std::mutex freeze_mutex_;
+  mutable std::mutex state_mutex_;
+  std::array<motor::Feedback, motor::kXz1MotorCount> feedback_{};
+  std::array<bool, motor::kXz1MotorCount> has_feedback_{};
+  std::array<std::chrono::steady_clock::time_point, motor::kXz1MotorCount>
+      feedback_time_{};
   std::array<std::optional<float>, motor::kXz1MotorCount> frozen_angles_{};
   std::chrono::steady_clock::time_point mock_started_{};
 };

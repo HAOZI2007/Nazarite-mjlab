@@ -1,6 +1,6 @@
-#include "onnx_policy.hpp"
+#include "deployment/onnx_policy.hpp"
 
-#ifdef XZ1_HAS_ONNXRUNTIME
+#ifdef XZ2_HAS_ONNXRUNTIME
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -9,15 +9,20 @@
 #include <utility>
 #include <vector>
 
-namespace nazarite::xz1::him {
-OnnxPolicy::OnnxPolicy(const std::string& model_path)
-    : env_(ORT_LOGGING_LEVEL_WARNING,"xz1-him") {
+namespace nazarite::him {
+OnnxPolicy::OnnxPolicy(const std::string& model_path,
+                       const std::array<float, 12>& default_position,
+                       const std::array<float, 12>& action_scale,
+                       const std::array<float, 12>& kp,
+                       const std::array<float, 12>& kd,
+                       const std::string& robot_name)
+    : env_(ORT_LOGGING_LEVEL_WARNING, (robot_name + "-him").c_str()) {
   options_.SetIntraOpNumThreads(1);
   options_.SetInterOpNumThreads(1);
   session_=std::make_unique<Ort::Session>(env_,model_path.c_str(),options_);
   Ort::AllocatorWithDefaultOptions allocator;
   if(session_->GetInputCount()!=1||session_->GetOutputCount()!=1)
-    throw std::runtime_error("XZ1-HIM ONNX must have one input and one output");
+    throw std::runtime_error(robot_name + "-HIM ONNX must have one input and one output");
   auto input=session_->GetInputNameAllocated(0,allocator);
   auto output=session_->GetOutputNameAllocated(0,allocator);
   input_name_=input.get(); output_name_=output.get();
@@ -31,7 +36,7 @@ OnnxPolicy::OnnxPolicy(const std::string& model_path)
      output_info.GetElementType()!=ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT||out_shape.size()!=2||out_shape[1]!=12||
      (out_shape[0]>0&&out_shape[0]!=1)){
     const auto show=[](const std::vector<std::int64_t>& shape){std::string result="[";for(std::size_t i=0;i<shape.size();++i){if(i)result+=",";result+=std::to_string(shape[i]);}return result+"]";};
-    throw std::runtime_error("XZ1-HIM expected float [batch,282]->[batch,12], got type "+
+    throw std::runtime_error(robot_name + "-HIM expected float [batch,282]->[batch,12], got type "+
       std::to_string(input_info.GetElementType())+" "+show(in_shape)+" -> type "+
       std::to_string(output_info.GetElementType())+" "+show(out_shape));
   }
@@ -43,13 +48,11 @@ OnnxPolicy::OnnxPolicy(const std::string& model_path)
       {"joint_names","FL_hip_joint,FL_thigh_joint,FL_shank_joint,FR_hip_joint,FR_thigh_joint,FR_shank_joint,RR_hip_joint,RR_thigh_joint,RR_shank_joint,RL_hip_joint,RL_thigh_joint,RL_shank_joint"},
       {"observation_names","base_ang_vel,projected_gravity,command,phase,joint_pos,joint_vel,actions"}}}){
     auto value=metadata.LookupCustomMetadataMapAllocated(item.first,allocator);
-    if(!value||item.second!=std::string(value.get()))throw std::runtime_error(std::string("XZ1-HIM metadata mismatch: ")+item.first);
+    if(!value||item.second!=std::string(value.get()))throw std::runtime_error(robot_name + "-HIM metadata mismatch: "+item.first);
   }
   const std::array<std::pair<const char*,std::array<float,12>>,4> contracts{{
-      {"action_scale",{.25F,.25F,.25F,.25F,.25F,.25F,.25F,.25F,.25F,.25F,.25F,.25F}},
-      {"joint_stiffness",{32,32,35,32,32,35,32,32,35,32,32,35}},
-      {"joint_damping",{1.9F,1.9F,1.8F,1.9F,1.9F,1.8F,1.9F,1.9F,1.8F,1.9F,1.9F,1.8F}},
-      {"default_joint_pos",{0,.83F,-1.7404F,0,.83F,-1.7404F,0,.83F,-1.7404F,0,.83F,-1.7404F}}}};
+      {"action_scale",action_scale}, {"joint_stiffness",kp},
+      {"joint_damping",kd}, {"default_joint_pos",default_position}}};
   for(const auto& contract:contracts){
     auto value=metadata.LookupCustomMetadataMapAllocated(contract.first,allocator);
     if(!value)throw std::runtime_error(std::string("missing HIM metadata: ")+contract.first);
@@ -86,5 +89,5 @@ std::array<float,kActionDim> OnnxPolicy::infer(const std::array<float,kObservati
   }
   return action;
 }
-}  // namespace nazarite::xz1::him
+}  // namespace nazarite::him
 #endif

@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <type_traits>
 
-namespace nazarite::xz1::deployment {
+namespace nazarite::deployment {
 namespace {
 std::string trim(const std::string& text) {
   const auto begin = text.find_first_not_of(" \t\r\n");
@@ -48,7 +48,7 @@ Config load_config(const std::filesystem::path& path) {
     const std::filesystem::path value(text);
     return (value.is_absolute() ? value : parent / value).lexically_normal();
   };
-  c.model = resolve("../load_model/xz1_him.onnx");
+  c.model = resolve("../load_model/xz2_him.onnx");
   c.calibration = resolve("../calibration/motor_offsets.txt");
   c.log = resolve("../output/control.csv");
   using Setter = std::function<void(const std::string&)>;
@@ -66,6 +66,10 @@ Config load_config(const std::filesystem::path& path) {
     };
   };
   setters["model"] = [&](const auto& v) { c.model = resolve(v); };
+  setters["robot"] = [&](const auto& value) {
+    if (value != "xz2") throw std::invalid_argument("this deployment build supports robot=xz2 only");
+    c.robot = value;
+  };
   setters["calibration"] = [&](const auto& v) { c.calibration = resolve(v); };
   setters["log"] = [&](const auto& v) { c.log = resolve(v); };
   for (std::size_t leg = 0; leg < 4; ++leg) {
@@ -178,13 +182,13 @@ void validate_config(const Config& c) {
     throw std::invalid_argument("IMU/gamepad path invalid or shared with motor port");
   }
   for (std::size_t i = 0; i < 12; ++i) {
-    if (!std::isfinite(c.stand_target[i]) || c.stand_target[i] < him::config::kJointLower[i] ||
-        c.stand_target[i] > him::config::kJointUpper[i] ||
-        !std::isfinite(c.stand_expected[i]) || c.stand_expected[i] < him::config::kJointLower[i] ||
-        c.stand_expected[i] > him::config::kJointUpper[i]) {
+    if (!std::isfinite(c.stand_target[i]) || c.stand_target[i] < c.joint_lower[i] ||
+        c.stand_target[i] > c.joint_upper[i] ||
+        !std::isfinite(c.stand_expected[i]) || c.stand_expected[i] < c.joint_lower[i] ||
+        c.stand_expected[i] > c.joint_upper[i]) {
       throw std::invalid_argument("stand.target outside XML joint limits at index " + std::to_string(i));
     }
   }
 }
 
-}  // namespace nazarite::xz1::deployment
+}  // namespace nazarite::deployment

@@ -4,9 +4,8 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace nazarite::xz1::deployment {
+namespace nazarite::deployment {
 namespace {
-constexpr double kDt = him::config::kControlDt;
 bool finite(float value) { return std::isfinite(value); }
 }  // namespace
 
@@ -24,7 +23,10 @@ const char* stage_name(Stage stage) {
 }
 
 Controller::Controller(Config config, Inference inference)
-    : config_(std::move(config)), inference_(std::move(inference)) {
+    : config_(std::move(config)), inference_(std::move(inference)),
+      observation_(config_.default_joint_position, config_.action_offset,
+                   config_.action_scale, config_.joint_lower, config_.joint_upper,
+                   config_.control_dt, config_.phase_period) {
   validate_config(config_);
 }
 
@@ -49,8 +51,8 @@ void Controller::check_state(const State& state) const {
     const float position = robot.joint_position_rad[i];
     const float speed = robot.joint_velocity_rad_s[i];
     if (!finite(position) || !finite(speed) || std::abs(speed) > config_.max_joint_speed ||
-        position < him::config::kJointLower[i] - config_.joint_limit_slack ||
-        position > him::config::kJointUpper[i] + config_.joint_limit_slack) {
+        position < config_.joint_lower[i] - config_.joint_limit_slack ||
+        position > config_.joint_upper[i] + config_.joint_limit_slack) {
       throw std::runtime_error("joint feedback outside limits at ID " + std::to_string(i));
     }
     if (previous_.enabled &&
@@ -63,12 +65,13 @@ void Controller::check_state(const State& state) const {
 void Controller::check_output(const State& state, const Output& out) const {
   if (!out.enabled) return;
   for (std::size_t i = 0; i < 12; ++i) {
-    if (!finite(out.target[i]) || out.target[i] < him::config::kJointLower[i] ||
-        out.target[i] > him::config::kJointUpper[i]) {
+    if (!finite(out.target[i]) || out.target[i] < config_.joint_lower[i] ||
+        out.target[i] > config_.joint_upper[i]) {
       throw std::runtime_error("target outside XML limits at ID " + std::to_string(i));
     }
     if (previous_.enabled &&
-        std::abs(out.target[i] - previous_.target[i]) > config_.max_target_speed * kDt + 1e-5) {
+        std::abs(out.target[i] - previous_.target[i]) >
+            config_.max_target_speed * config_.control_dt + 1e-5) {
       throw std::runtime_error("target slew limit exceeded at ID " + std::to_string(i));
     }
     // A host-side guard on ideal PD effort; not a hardware torque clamp.
@@ -102,7 +105,7 @@ Output Controller::step(const State& state, const Input& input, double now) {
     start_ = state.robot.joint_position_rad;
     for (std::size_t i = 0; i < 12; ++i) {
       if (std::abs(state.robot.joint_velocity_rad_s[i]) > config_.settle_speed ||
-          start_[i] < him::config::kJointLower[i] || start_[i] > him::config::kJointUpper[i]) {
+          start_[i] < config_.joint_lower[i] || start_[i] > config_.joint_upper[i]) {
         throw std::runtime_error("standing requires stationary joints within XML limits");
       }
     }
@@ -152,22 +155,22 @@ Output Controller::step(const State& state, const Input& input, double now) {
 
   if (stage_ == Stage::Ready) {
     for (std::size_t i = 0; i < 12; ++i) {
-      previous_action_[i] = std::clamp((out.target[i] - him::config::kActionOffset[i]) /
-                                      him::config::kActionScale[i], -10.0F, 10.0F);
+      previous_action_[i] = std::clamp((out.target[i] - config_.action_offset[i]) /
+                                      config_.action_scale[i], -10.0F, 10.0F);
     }
     (void)observation_.build(state.robot, {0, 0, 0}, previous_action_);
   }
   if (stage_ == Stage::Blending || stage_ == Stage::Policy) {
     if (handover) {
       for (std::size_t i = 0; i < 12; ++i) {
-        previous_action_[i] = (config_.stand_target[i] - him::config::kActionOffset[i]) /
-                              him::config::kActionScale[i];
+        previous_action_[i] = (config_.stand_target[i] - config_.action_offset[i]) /
+                              config_.action_scale[i];
       }
     }
     for (std::size_t i = 0; i < 3; ++i) {
       // Keep zero command throughout handover; ramp user command afterwards.
       const float requested = stage_ == Stage::Policy ? input.velocity[i] : 0;
-      const float step = config_.command_slew * kDt;
+      const float step = config_.command_slew * config_.control_dt;
       command_[i] += std::clamp(requested - command_[i], -step, step);
     }
     const auto obs = observation_.build(state.robot, command_, previous_action_);
@@ -189,10 +192,10 @@ Output Controller::step(const State& state, const Input& input, double now) {
     }
   }
   for (std::size_t i = 0; i < 12; ++i) {
-    out.kp[i] = him::config::kKp[i] * config_.kp_scale * gain;
-    out.kd[i] = him::config::kKd[i] * config_.kd_scale * gain;
-    out.action[i] = std::clamp((out.target[i] - him::config::kActionOffset[i]) /
-                              him::config::kActionScale[i], -10.0F, 10.0F);
+    out.kp[i] = config_.kp[i] * config_.kp_scale * gain;
+    out.kd[i] = config_.kd[i] * config_.kd_scale * gain;
+    out.action[i] = std::clamp((out.target[i] - config_.action_offset[i]) /
+                              config_.action_scale[i], -10.0F, 10.0F);
   }
   out.command = command_;
   check_output(state, out);
@@ -201,4 +204,4 @@ Output Controller::step(const State& state, const Input& input, double now) {
   return out;
 }
 
-}  // namespace nazarite::xz1::deployment
+}  // namespace nazarite::deployment

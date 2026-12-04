@@ -1,13 +1,20 @@
 #pragma once
 
-#include "him/xz1_him.hpp"
+#include "deployment/him.hpp"
+#include "imu/dm_imu.hpp"
 #include "motor_control/async_motor_system.hpp"
+#include "remote_controler/evdev_gamepad.hpp"
 
 #include <array>
 #include <chrono>
 #include <string>
 
-namespace nazarite::xz1::deployment {
+namespace nazarite::deployment {
+
+namespace him = nazarite::him;
+namespace motor = nazarite::xz1::motor;
+namespace imu = nazarite::xz1::imu;
+namespace controller = nazarite::xz1::controller;
 
 using Clock = std::chrono::steady_clock;
 using Joints = std::array<float, 12>;
@@ -42,4 +49,4 @@ struct Output {
   double inference_ms{0};
 };
 
-}  // namespace nazarite::xz1::deployment
+}  // namespace nazarite::deployment

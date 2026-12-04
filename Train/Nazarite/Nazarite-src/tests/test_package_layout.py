@@ -18,6 +18,8 @@ EXPECTED_TASKS = {
     "Nazarite-FRNet-Recovery-XZ1",
     "Nazarite-Velocity-Flat-XZ1-WTW",
     "Nazarite-HIM-Complex-Terrain-XZ1",
+    "Nazarite-HIM-Complex-Terrain-XZ2",
+    "Nazarite-TGI-XZ1",
     "Nazarite-WMP-HIM-Collect-XZ1",
     "Nazarite-WMP-HIM-Teacher-XZ1",
     "Nazarite-WMP-HIM-Eval-XZ1",
@@ -34,8 +36,12 @@ def test_retained_tasks_and_both_configurations_are_available():
         assert train is not play
         assert train.actions and play.actions
         rl = load_rl_cfg(task)
-        assert isinstance(rl, RslRlOnPolicyRunnerCfg)
-        assert rl.actor is not None
+        # Some registered tasks own a runner-specific config schema.
+        if task == "Nazarite-TGI-XZ1":
+            assert rl.class_name.endswith(":TGIOnPolicyRunner")
+        else:
+            assert isinstance(rl, RslRlOnPolicyRunnerCfg)
+            assert rl.actor is not None
         assert load_runner_cls(task) is not None
 
 

@@ -10,7 +10,7 @@
 #include <mutex>
 #include <thread>
 
-namespace nazarite::xz1::deployment {
+namespace nazarite::deployment {
 
 struct Record {
   double seconds{0};
@@ -42,4 +42,4 @@ class Telemetry {
   std::thread thread_;
 };
 
-}  // namespace nazarite::xz1::deployment
+}  // namespace nazarite::deployment

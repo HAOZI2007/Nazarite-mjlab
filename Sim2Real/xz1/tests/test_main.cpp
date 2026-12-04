@@ -1,4 +1,3 @@
-#include "../him/xz1_him.hpp"
 #include "../imu/dm_imu.hpp"
 #include "../motor_control/im6014.hpp"
 #include "../motor_control/async_motor_system.hpp"
@@ -43,20 +42,6 @@ void test_imu_parser(){
   check(std::abs(body.angular_velocity_rad_s[0]-1.5707963F)<1e-5F&&
         std::abs(body.angular_velocity_rad_s[1]-3.14159265F)<1e-5F,
         "IMU mounting transform");
-}
-void test_him_contract(){
-  using namespace nazarite::xz1::him;
-  HimObservation builder;RobotState state;state.joint_position_rad=builder.default_joint_position();
-  std::array<float,12> previous{};auto obs=builder.build(state,{0,0,0},previous);
-  check(obs.size()==282&&obs[5]==-1,"gravity/input shape");
-  check(obs[47+5]==-1&&obs[235+5]==-1,"initial history is current-frame repeated");
-  builder.advance();auto moving=builder.build(state,{.2F,0,0},previous);
-  check(std::abs(moving[9]-std::sin(2*3.14159265F/30))<1e-5F&&
-        std::abs(moving[10]-std::cos(2*3.14159265F/30))<1e-5F,"HIM phase advance");
-  std::array<float,12> action{};auto targets=builder.targets(action);
-  check(std::abs(targets.position_rad[1]-.8483F)<1e-6F&&targets.kp[2]==35,"action target contract");
-  action[0]=10;bool rejected=false;try{(void)builder.targets(action);}catch(const std::out_of_range&){rejected=true;}
-  check(rejected,"joint-limit violation rejected");
 }
 void test_motor_protocol(){
   using namespace nazarite::xz1::motor;
@@ -217,6 +202,6 @@ void test_velocity_ramp() {
 }
 
 int main(){
-  try{test_imu_parser();test_him_contract();test_motor_protocol();test_async_motor_command_mapping();test_output_position_ramp();test_velocity_ramp();std::cout<<"XZ1 deployment tests passed\n";return 0;}
+  try{test_imu_parser();test_motor_protocol();test_async_motor_command_mapping();test_output_position_ramp();test_velocity_ramp();std::cout<<"shared IMU and motor tests passed\n";return 0;}
   catch(const std::exception& error){std::cerr<<"Test failed: "<<error.what()<<'\n';return 1;}
 }

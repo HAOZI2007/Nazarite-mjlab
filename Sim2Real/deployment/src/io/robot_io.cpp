@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <thread>
 
-namespace nazarite::xz1::deployment {
+namespace nazarite::deployment {
 namespace {
 std::uint64_t monotonic_ns() {
   timespec ts{};
@@ -152,7 +152,9 @@ class HardwareIO final : public RobotIO {
 
 class MockIO final : public RobotIO {
  public:
-  MockIO() { robot_.joint_position_rad = him::config::kDefaultJointPosition; }
+  explicit MockIO(const Config& config) : config_(config) {
+    robot_.joint_position_rad = config_.default_joint_position;
+  }
   State read() override {
     State result;
     result.ready = true;
@@ -170,21 +172,24 @@ class MockIO final : public RobotIO {
       // tests. There are still no contacts, gravity dynamics or body motion.
       const float increment = output.enabled ?
           0.2F * (output.target[i] - robot_.joint_position_rad[i]) : 0;
-      robot_.joint_velocity_rad_s[i] = increment / him::config::kControlDt;
+      robot_.joint_velocity_rad_s[i] = increment / config_.control_dt;
       robot_.joint_position_rad[i] += increment;
     }
   }
   void stop() noexcept override { robot_.joint_velocity_rad_s.fill(0); }
 
  private:
+  Config config_;
   him::RobotState robot_;
 };
 }  // namespace
 
-std::unique_ptr<RobotIO> make_mock_io() { return std::make_unique<MockIO>(); }
+std::unique_ptr<RobotIO> make_mock_io(const Config& config) {
+  return std::make_unique<MockIO>(config);
+}
 std::unique_ptr<RobotIO> make_hardware_io(const Config& config,
                                        const Calibration& calibration, bool actuate) {
   return std::make_unique<HardwareIO>(config, calibration, actuate);
 }
 
-}  // namespace nazarite::xz1::deployment
+}  // namespace nazarite::deployment

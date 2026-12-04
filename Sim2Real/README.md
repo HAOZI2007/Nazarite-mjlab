@@ -1,17 +1,16 @@
-# Sim2Real 使用指南（XZ1-HIM 测试版）
+# Sim2Real 使用指南（XZ2-HIM 部署版）
 
 这份指南面向刚开始接触 C++ 的使用者。正常使用时只需在终端复制命令；
 参数查看、模型冒烟测试、手柄/IMU读取、单电机测试和四路异步电机控制接口都已有独立模块。
 
-当前项目是**测试版组件集合**：已有四路 IM6014 异步传输层，每路管理一条腿的三个电机；
-但它尚未接成“读取传感器、运行策略、执行 URDF 角度换算并发出动作”的完整机器人闭环。
-请先做离线测试，不能把它当作可直接让机器人行走的程序。
+当前包含 XZ2-HIM 的 50 Hz C++ 部署程序，以及可独立测试的 IMU、手柄和 IM6014 硬件模块。
+部署主程序先在模拟和只读模式验证，再按 `deployment/README.md` 的步骤接入实机。
 
 ## 1. 目录里有什么
 
 | 位置 | 用途 |
 |---|---|
-| `Sim2Real/xz1/him/` | XZ1-HIM 观测构造、动作目标换算、ONNX Runtime C++ 推理 |
+| `Sim2Real/deployment/` | XZ2-HIM 50 Hz 控制、ONNX 推理、硬件配置、标定、日志和测试 |
 | `Sim2Real/xz1/imu/` | DM BMI088 串口帧解析和读取程序 |
 | `Sim2Real/xz1/motor_control/` | IM6014/N6014 协议、单电机测试和四路异步电机接口 |
 | `Sim2Real/xz1/remote_controler/` | Linux evdev 手柄读取和测试程序 |
@@ -34,7 +33,7 @@
 action 索引相同，使用全局 ID 0–11；若实际电机仍配置成每路重复 ID 0–2，可在探测程序
 中指定 `per-leg`。实际电机 ID、方向、编码器零位和安装方向都要在实机核对/标定。
 
-## 2. 第一次编译
+## 2. 编译硬件模块
 
 打开终端，在仓库根目录执行：
 
@@ -45,72 +44,41 @@ cmake --build Sim2Real/xz1/build -j2
 ctest --test-dir Sim2Real/xz1/build --output-on-failure
 ```
 
-仓库中已经有 C++ SDK 时，CMake 会自动查找它。配置完成时如果看到
-`ONNX Runtime C++ SDK not found`，说明没有发现 SDK；可以明确指定路径重新配置：
+硬件驱动和单项工具本身不需要 ONNX Runtime。完整 XZ2 部署入口需要 C++ SDK，
+第 3 节和第 10 节的命令已显式指定仓库内 SDK 路径。
 
 ```bash
-cmake -S Sim2Real/xz1 -B Sim2Real/xz1/build \
+成功后，单项硬件测试程序在 `Sim2Real/xz1/build/`。完整部署程序应按第 10 节从
+`Sim2Real/deployment/` 单独编译。
+
+## 3. 运行 XZ2 部署软件模拟
+
+在仓库根目录构建 XZ2 部署入口并运行模拟联调：
+
+```bash
+cmake -S Sim2Real/deployment -B Sim2Real/deployment/build \
   -DONNXRUNTIME_ROOT="$PWD/Sim2Real/sdk/onnxruntime-linux-x64-1.31.1"
-cmake --build Sim2Real/xz1/build -j2
+cmake --build Sim2Real/deployment/build -j2
+ctest --test-dir Sim2Real/deployment/build --output-on-failure
+Sim2Real/deployment/build/xz2_him_deploy --mock --auto-start --seconds 12
 ```
 
-成功后，可执行程序都在 `Sim2Real/xz1/build/`。`ctest` 全绿表示离线协议和 HIM
-测试通过，不代表传感器、电机或机器人已经通过实机测试。
-
-## 3. 不接硬件先检查 ONNX 和参数
-
-先查看当前编译进去的 HIM 参数：
-
-```bash
-Sim2Real/xz1/build/xz1_him_config
-```
-
-它会输出控制周期、步态相位周期，以及每个关节的默认姿态、动作偏置、动作比例、
-PD 增益和仿真关节范围。前几列参数含义如下：
-
-- `default_q_rad`：观测中计算关节位置偏差的参考姿态。
-- `action_offset_rad`：策略动作变成目标角度前添加的偏置。
-- `action_scale`：策略动作乘的比例；当前目标公式为
-  `target_rad = action_offset_rad + action_scale * action`。
-- `kp`、`kd`：随目标提供的比例/微分增益。
-- `lower_rad`、`upper_rad`：当前配置使用的仿真关节范围，不等同于实机安全范围。
-
-全零输入 ONNX 冒烟测试并测 50 Hz 推理：
-
-```bash
-Sim2Real/xz1/build/xz1_onnx_test \
-  Train/Nazarite/logs/rsl_rl/xz1_him_complex/2026-11-01_21-00-14/policy.onnx \
-  100 1500 50
-```
-
-参数依次是 ONNX 文件、预热次数、计时推理次数和目标频率；`1500 50` 约运行 30 秒。
-结果会显示模型加载/首次推理耗时、平均/P50/P95/P99/最大推理耗时、实际频率、超过
-20 ms 的次数及进程 CPU 占用。频率填 `0` 会尽可能连续推理，例如：
-
-```bash
-Sim2Real/xz1/build/xz1_onnx_test \
-  Train/Nazarite/logs/rsl_rl/xz1_him_complex/2026-11-01_21-00-14/policy.onnx \
-  100 1000 0
-```
-
-这个程序输入的是 282 个零，连重力项也为零，因此只用于测试 ONNX Runtime 推理性能；
-输出动作不能用于控制机器人。CPU 数值包含进程推理开销，不包含 IMU、手柄、观测构造、
-电机通信或完整控制循环。
+模拟模式加载真实 XZ2 ONNX 模型，验证模型元数据、观测构造、站立状态机和策略接管。
+参数和运行命令详见 [`deployment/README.md`](deployment/README.md)。
 
 ## 4. 怎样修改参数
 
-XZ1-HIM 部署参数集中在
-[`deployment_config.hpp`](xz1/him/deployment_config.hpp)：默认姿态、动作偏置/比例、
-PD 增益、关节范围、控制周期和相位周期都在这里。编辑前先备份文件；改完后重新编译，
-再运行参数查看器和离线测试：
+XZ2-HIM 参数集中在
+[`deployment/include/deployment/xz2_profile.hpp`](deployment/include/deployment/xz2_profile.hpp)：
+默认姿态、动作偏置/比例、PD 增益和 XML 关节范围都在这里。硬件、启动、手柄和安全参数
+放在 `deployment/configs/xz2_him.conf`，多数修改无需重新编译。
 
 ```bash
-cmake --build Sim2Real/xz1/build -j2
-ctest --test-dir Sim2Real/xz1/build --output-on-failure
-Sim2Real/xz1/build/xz1_him_config
+cmake --build Sim2Real/deployment/build -j2
+ctest --test-dir Sim2Real/deployment/build --output-on-failure
 ```
 
-这些数值来自指定的 XZ1-HIM 训练运行及仿真配置。修改它们可能造成模型输入/输出契约
+这些数值来自指定的 XZ2-HIM 训练运行及仿真配置。修改它们可能造成模型输入/输出契约
 不匹配，或者让目标超出真实机构允许范围。若换了 ONNX 模型，需同时核对模型元数据和
 对应训练配置；不要靠试数值来调实机。
 
@@ -479,7 +447,7 @@ python -m Sim2Real.xz1_him --hz 50 --iterations 1500
 
 ## 8. 建议的上手顺序
 
-先编译并跑 `ctest`，再运行 `xz1_him_config` 和零输入 ONNX 测试。然后分别检查手柄、
+先编译并跑 `ctest`，再运行 XZ2 模拟模式。然后分别检查手柄、
 IMU 输出，最后在安全夹具/空载条件下测试单个电机。待确认机器人驱动接口、关节映射、
 传感器坐标系和急停方式后，再按第 10 节进行只读推理、支撑站立和整机闭环验证。
 
@@ -505,7 +473,7 @@ cmake --build xz1/build -j2
 每个填写了 XML 角度的 ID 必须明确选择方向并按“固定”；TXT 包含 `sign` 列，偏置使用后端锁存的反馈角，而非生成
 瞬间的新反馈。按“解除”后恢复实时读数，需要重新固定才能为该 ID 生成偏置。
 
-## 10. XZ1-HIM 完整 50 Hz 部署入口
+## 10. XZ2-HIM 完整 50 Hz 部署入口
 
 主程序在 [`deployment/`](deployment/)，模型存放于 `deployment/load_model/`。
 配置、标定读取、启动状态机、后台硬件接口和日志按模块分类，复用 `xz1/` 的驱动。
@@ -516,10 +484,10 @@ cmake --build xz1/build -j2
 ```bash
 cmake -S deployment -B deployment/build -DCMAKE_BUILD_TYPE=Release
 cmake --build deployment/build -j2
-./deployment/build/xz1_him_deploy --mock --auto-start --seconds 12
+./deployment/build/xz2_him_deploy --mock --auto-start --seconds 12
 ```
 
-实机前先编辑 `deployment/configs/xz1_him.conf`，将网页导出的完整真实标定 TXT 放到
+实机前先编辑 `deployment/configs/xz2_him.conf`，将网页导出的完整真实标定 TXT 放到
 `deployment/calibration/motor_offsets.txt`。依次使用 `--check` 检查配置和模型、
 `--dry-run` 读取实机状态推理（仅发送 STOP），最后 `--run` 进入待机。
 键盘 `1` 启动平滑站立，ready 后 `2` 接管 HIM，空格/q/Ctrl+C 停止；手柄为

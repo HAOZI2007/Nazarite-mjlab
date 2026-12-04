@@ -6,7 +6,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace nazarite::xz1::deployment {
+namespace nazarite::deployment {
 
 inline double smoothstep(double u) {
   u = std::clamp(u, 0.0, 1.0);
@@ -48,4 +48,4 @@ class StandTrajectory {
   double seconds_;
 };
 
-}  // namespace nazarite::xz1::deployment
+}  // namespace nazarite::deployment

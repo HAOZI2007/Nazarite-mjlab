@@ -5,7 +5,7 @@
 
 #include <memory>
 
-namespace nazarite::xz1::deployment {
+namespace nazarite::deployment {
 
 class RobotIO {
  public:
@@ -16,9 +16,9 @@ class RobotIO {
 };
 
 // Mock uses a simple position follower, not robot dynamics or a stability test.
-std::unique_ptr<RobotIO> make_mock_io();
+std::unique_ptr<RobotIO> make_mock_io(const Config& config);
 std::unique_ptr<RobotIO> make_hardware_io(const Config& config,
                                         const Calibration& calibration,
                                         bool actuate);
 
-}  // namespace nazarite::xz1::deployment
+}  // namespace nazarite::deployment

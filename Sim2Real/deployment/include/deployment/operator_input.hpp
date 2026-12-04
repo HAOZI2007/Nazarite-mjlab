@@ -6,7 +6,7 @@
 #include <memory>
 #include <termios.h>
 
-namespace nazarite::xz1::deployment {
+namespace nazarite::deployment {
 
 class OperatorInput {
  public:
@@ -21,4 +21,4 @@ class OperatorInput {
   std::unique_ptr<controller::EvdevGamepad> pad_;
 };
 
-}  // namespace nazarite::xz1::deployment
+}  // namespace nazarite::deployment

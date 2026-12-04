@@ -11,8 +11,8 @@
 #include <sstream>
 #include <stdexcept>
 
-namespace d = nazarite::xz1::deployment;
-namespace h = nazarite::xz1::him;
+namespace d = nazarite::deployment;
+namespace h = nazarite::him;
 namespace {
 void check(bool value, const char* text) { if (!value) throw std::runtime_error(text); }
 template <class F>
@@ -27,12 +27,12 @@ void rejects(F action, const std::string& reason) {
 d::State good_state() {
   d::State result;
   result.ready = true;
-  result.robot.joint_position_rad = h::config::kActionOffset;
+  result.robot.joint_position_rad = h::xz2_config::kActionOffset;
   return result;
 }
 
 void trajectory_test() {
-  const d::Joints from = h::config::kDefaultJointPosition;
+  const d::Joints from = h::xz2_config::kDefaultJointPosition;
   auto to = from;
   to[0] += 0.7F;
   to[3] -= 0.3F;
@@ -101,7 +101,7 @@ void controller_test() {
   config.stand_speed = 2;
   config.stand_acceleration = 10;
   config.stand_expected = config.stand_target;  // Unloaded mock feedback.
-  auto io = d::make_mock_io();
+  auto io = d::make_mock_io(config);
   int inference_count = 0;
   d::Observation last_observation{};
   d::Joints action{};
@@ -120,14 +120,14 @@ void controller_test() {
     output = controller.step(state, input, tick * 0.02);
     if (tick == 0) check(!output.enabled, "must start disabled");
     if (tick == 1) check(output.target == state.robot.joint_position_rad &&
-                         output.kp[0] < h::config::kKp[0], "capture current position at reduced gain");
+                         output.kp[0] < h::xz2_config::kKp[0], "capture current position at reduced gain");
     io->write(output);
   }
   check(controller.stage() == d::Stage::Policy && inference_count > 20, "complete startup to policy");
   check(last_observation[5] == -1 && last_observation[6] > 0,
         "gravity and user velocity reach policy input");
   check(output.target == config.stand_target, "zero action maps to compensated stance");
-  check(std::abs(last_observation[11 + 2] - (config.stand_target[2] - h::config::kDefaultJointPosition[2]))
+  check(std::abs(last_observation[11 + 2] - (config.stand_target[2] - h::xz2_config::kDefaultJointPosition[2]))
         < 1e-5F, "observation reference differs from command offset");
   check(last_observation[35] == 0 && last_observation[47 + 35] == 0, "last action history");
   action[0] = 1;
@@ -158,7 +158,7 @@ void controller_test() {
   rejects([&] { waiting.step(good_state(), stop, 1); }, "STOP");
 
   // Under load the measured equilibrium need not equal the commanded target.
-  config.stand_expected = h::config::kDefaultJointPosition;
+  config.stand_expected = h::xz2_config::kDefaultJointPosition;
   d::Controller loaded(config, [](const auto&) { return d::Joints{}; });
   state = good_state();
   for (int tick = 0; tick < 40; ++tick) {
@@ -172,6 +172,8 @@ void config_test(const std::filesystem::path& directory) {
   const auto path = directory / "test.conf";
   std::ofstream(path) << "model = ../policy.onnx\nstand.max_speed = 0.4\nmotor.baud = 6000000\n";
   const auto config = d::load_config(path);
+  check(config.robot == "xz2" && config.joint_upper[2] < -0.68F &&
+        config.action_offset[0] < 0, "XZ2 profile defaults and limits");
   check(config.model == directory.parent_path() / "policy.onnx", "config-relative model path");
   check(config.stand_speed == 0.4F, "config numeric field");
   std::ofstream(path) << "stand.max_speed = nan\n";
@@ -187,7 +189,7 @@ void config_test(const std::filesystem::path& directory) {
 
 int main() {
   const auto directory = std::filesystem::temp_directory_path() /
-      ("xz1_runtime_" + std::to_string(d::Clock::now().time_since_epoch().count()));
+      ("xz2_runtime_" + std::to_string(d::Clock::now().time_since_epoch().count()));
   std::filesystem::create_directories(directory);
   try {
     trajectory_test();

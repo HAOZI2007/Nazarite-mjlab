@@ -6,7 +6,7 @@
 #include <functional>
 #include <optional>
 
-namespace nazarite::xz1::deployment {
+namespace nazarite::deployment {
 
 // Pure control logic: no serial ports, sleeping, terminal reads or file writes.
 class Controller {
@@ -35,4 +35,4 @@ class Controller {
   std::optional<StandTrajectory> trajectory_;
 };
 
-}  // namespace nazarite::xz1::deployment
+}  // namespace nazarite::deployment

@@ -3,7 +3,7 @@
 #include "deployment/operator_input.hpp"
 #include "deployment/robot_io.hpp"
 #include "deployment/telemetry.hpp"
-#include "him/onnx_policy.hpp"
+#include "deployment/onnx_policy.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -14,8 +14,8 @@
 #include <thread>
 #include <vector>
 
-#ifndef XZ1_DEPLOYMENT_CONFIG
-#define XZ1_DEPLOYMENT_CONFIG "configs/xz1_him.conf"
+#ifndef XZ2_DEPLOYMENT_CONFIG
+#define XZ2_DEPLOYMENT_CONFIG "configs/xz2_him.conf"
 #endif
 
 namespace {
@@ -23,12 +23,12 @@ volatile std::sig_atomic_t interrupted = 0;
 void on_signal(int) { interrupted = 1; }
 
 struct StopGuard {
-  nazarite::xz1::deployment::RobotIO& robot;
+  nazarite::deployment::RobotIO& robot;
   ~StopGuard() { robot.stop(); }
 };
 
 struct Options {
-  std::filesystem::path config{XZ1_DEPLOYMENT_CONFIG};
+  std::filesystem::path config{XZ2_DEPLOYMENT_CONFIG};
   std::filesystem::path model;
   std::string mode;
   bool auto_start{false};
@@ -36,7 +36,7 @@ struct Options {
 };
 
 void help() {
-  std::cout << "Usage: xz1_him_deploy --mock|--dry-run|--run|--check [options]\n"
+  std::cout << "Usage: xz2_him_deploy --mock|--dry-run|--run|--check [options]\n"
             << "  --config PATH     Hardware/startup/safety configuration\n"
             << "  --model PATH      Override ONNX model (relative to current directory)\n"
             << "  --seconds N       Stop after N seconds; default 0 means until STOP\n"
@@ -78,8 +78,8 @@ Options options(int argc, char** argv) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  namespace d = nazarite::xz1::deployment;
-  namespace h = nazarite::xz1::him;
+  namespace d = nazarite::deployment;
+  namespace h = nazarite::him;
   if (argc == 1 || (argc == 2 && std::string(argv[1]) == "--help")) { help(); return 0; }
   std::unique_ptr<d::RobotIO> robot;
   try {
@@ -91,12 +91,15 @@ int main(int argc, char** argv) {
     std::cout << "mode=" << args.mode << " control_hz=50 model=" << config.model
               << "\nconfig=" << std::filesystem::absolute(args.config)
               << "\nlog=" << config.log << '\n';
-    h::OnnxPolicy policy(config.model.string());
+    h::OnnxPolicy policy(config.model.string(), config.default_joint_position,
+                         config.action_scale, config.kp, config.kd, config.robot);
     d::Calibration calibration = mock ? d::Calibration::identity_for_mock()
                                      : d::Calibration::load(config.calibration);
-    h::HimObservation warmup;
+    h::HimObservation warmup(config.default_joint_position, config.action_offset,
+                             config.action_scale, config.joint_lower, config.joint_upper,
+                             config.control_dt, config.phase_period);
     h::RobotState rest;
-    rest.joint_position_rad = h::config::kDefaultJointPosition;
+    rest.joint_position_rad = config.default_joint_position;
     const auto rest_observation = warmup.build(rest, {0, 0, 0}, {});
     for (int i = 0; i < 100; ++i) (void)policy.infer(rest_observation);
     if (args.mode == "--check") {
@@ -110,7 +113,7 @@ int main(int argc, char** argv) {
     d::Telemetry telemetry(config.log);
     std::signal(SIGINT, on_signal);
     std::signal(SIGTERM, on_signal);
-    robot = mock ? d::make_mock_io() : d::make_hardware_io(config, calibration, !dry_run);
+    robot = mock ? d::make_mock_io(config) : d::make_hardware_io(config, calibration, !dry_run);
     StopGuard stop_guard{*robot};  // Runs before telemetry teardown on every exit.
 
     const auto startup = d::Clock::now();
@@ -133,7 +136,10 @@ int main(int argc, char** argv) {
       std::cout << "mock: unloaded position follower; settle reference uses stand.target\n";
     }
     d::Controller controller(control_config, [&](const d::Observation& obs) { return policy.infer(obs); });
-    h::HimObservation shadow_observation;
+    h::HimObservation shadow_observation(config.default_joint_position, config.action_offset,
+                                         config.action_scale, config.joint_lower,
+                                         config.joint_upper, config.control_dt,
+                                         config.phase_period);
     d::Joints shadow_action{};
     std::cout << (dry_run ? "STOP-only shadow inference; no motor enables.\n" :
         "Waiting: 1/Start=stand; after ready 2/A=HIM; space/q/B/Back=STOP.\n");

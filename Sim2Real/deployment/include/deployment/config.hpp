@@ -1,13 +1,23 @@
 #pragma once
 
 #include "deployment/types.hpp"
-#include "him/deployment_config.hpp"
+#include "deployment/xz2_profile.hpp"
 
 #include <filesystem>
 
-namespace nazarite::xz1::deployment {
+namespace nazarite::deployment {
 
 struct Config {
+  std::string robot{"xz2"};
+  float control_dt{0.02F};
+  float phase_period{0.6F};
+  Joints default_joint_position{him::xz2_config::kDefaultJointPosition};
+  Joints action_offset{him::xz2_config::kActionOffset};
+  Joints action_scale{him::xz2_config::kActionScale};
+  Joints kp{him::xz2_config::kKp};
+  Joints kd{him::xz2_config::kKd};
+  Joints joint_lower{him::xz2_config::kJointLower};
+  Joints joint_upper{him::xz2_config::kJointUpper};
   std::filesystem::path model;
   std::filesystem::path calibration;
   std::filesystem::path log;
@@ -25,8 +35,8 @@ struct Config {
   float command_slew{0.5F};  // vx/vy [m/s^2], yaw_rate [rad/s^2].
 
   // Commanded standing pose, including the training servo's static compensation.
-  Joints stand_target{him::config::kActionOffset};
-  Joints stand_expected{him::config::kDefaultJointPosition};
+  Joints stand_target{him::xz2_config::kStandTarget};
+  Joints stand_expected{him::xz2_config::kDefaultJointPosition};
   double stand_min_seconds{3};
   float stand_speed{0.5F};
   float stand_acceleration{1};
@@ -59,4 +69,4 @@ struct Config {
 Config load_config(const std::filesystem::path& path);
 void validate_config(const Config& config);
 
-}  // namespace nazarite::xz1::deployment
+}  // namespace nazarite::deployment

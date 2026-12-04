@@ -4,7 +4,7 @@
 #include <iostream>
 #include <stdexcept>
 
-namespace nazarite::xz1::deployment {
+namespace nazarite::deployment {
 
 Telemetry::Telemetry(const std::filesystem::path& path) {
   if (!path.parent_path().empty()) std::filesystem::create_directories(path.parent_path());
@@ -94,4 +94,4 @@ void Telemetry::run() noexcept {
   } catch (...) { failed_ = true; }
 }
 
-}  // namespace nazarite::xz1::deployment
+}  // namespace nazarite::deployment

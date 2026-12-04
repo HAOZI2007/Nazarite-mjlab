@@ -2,8 +2,9 @@
 
 #include <array>
 #include <cstddef>
+#include "deployment/xz2_profile.hpp"
 
-namespace nazarite::xz1::him {
+namespace nazarite::him {
 
 constexpr std::size_t kActionDim = 12;
 constexpr std::size_t kFrameDim = 47;
@@ -25,7 +26,13 @@ struct JointTargets {
 
 class HimObservation {
  public:
-  HimObservation();
+  explicit HimObservation(
+      std::array<float, 12> default_position = xz2_config::kDefaultJointPosition,
+      std::array<float, 12> action_offset = xz2_config::kActionOffset,
+      std::array<float, 12> action_scale = xz2_config::kActionScale,
+      std::array<float, 12> joint_lower = xz2_config::kJointLower,
+      std::array<float, 12> joint_upper = xz2_config::kJointUpper,
+      float control_dt = 0.02F, float phase_period = 0.6F);
   void reset();
   // command = {vx [m/s], vy [m/s], yaw_rate [rad/s]}, each in [-1,1].
   // Physical command values are copied to the observation without rescaling.
@@ -39,9 +46,16 @@ class HimObservation {
   JointTargets targets(const std::array<float, 12>& raw_action) const;
 
  private:
+  std::array<float, 12> default_position_;
+  std::array<float, 12> action_offset_;
+  std::array<float, 12> action_scale_;
+  std::array<float, 12> joint_lower_;
+  std::array<float, 12> joint_upper_;
+  float control_dt_;
+  float phase_period_;
   std::array<std::array<float, kFrameDim>, kHistorySize> history_{};
   float phase_{0};
   bool initialized_{false};
 };
 
-}  // namespace nazarite::xz1::him
+}  // namespace nazarite::him

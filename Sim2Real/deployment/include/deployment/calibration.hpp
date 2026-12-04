@@ -4,7 +4,7 @@
 
 #include <filesystem>
 
-namespace nazarite::xz1::deployment {
+namespace nazarite::deployment {
 
 class Calibration {
  public:
@@ -21,4 +21,4 @@ class Calibration {
 
 motor::MotorCommands motor_commands(const Output& output, const Calibration& calibration);
 
-}  // namespace nazarite::xz1::deployment
+}  // namespace nazarite::deployment

@@ -1,7 +1,8 @@
-# XZ1 C++ deployment modules
+# Shared C++ hardware modules
 
-Linux/C++17 reusable modules for the first XZ1-HIM deployment prototype.
-Hardware adapters are separated from the HIM observation and action contract.
+Linux/C++17 shared IMU, IM6014, RS-485 and gamepad modules. The HIM controller and
+robot-specific deployment parameters live under [`../deployment/`](../deployment/README.md)
+and target XZ2.
 
 ## Build and host-side tests
 
@@ -10,17 +11,6 @@ cmake -S Sim2Real/xz1 -B Sim2Real/xz1/build
 cmake --build Sim2Real/xz1/build -j
 ctest --test-dir Sim2Real/xz1/build --output-on-failure
 ```
-
-ONNX Runtime C++ support is enabled when `onnxruntime_cxx_api.h` and the
-`onnxruntime` library are discoverable. Set `ONNXRUNTIME_ROOT` to the C++ SDK
-directory when needed. The Python wheel usually includes the shared library
-but does not include C++ headers; the C++ SDK is separate from `onnxruntime`.
-With the SDK installed, run a 30-second zero-input 50 Hz benchmark as
-`Sim2Real/xz1/build/xz1_onnx_test /path/to/policy.onnx 100 1500 50`.
-Arguments after the model are warmup count, measured iterations and requested
-frequency; set frequency to `0` for continuous inference. This measures the
-policy process only, without sensors or motor communication. Run
-`Sim2Real/xz1/build/xz1_him_config` to print the compiled HIM parameters.
 
 ## Module responsibilities
 
@@ -51,9 +41,6 @@ policy process only, without sensors or motor communication. Run
   velocity, left X to lateral velocity, right X to yaw rate, BTN_START requests
   reset. Axis max velocities are configuration and must be selected for the
   robot. Pass an event path or allow auto-selection when exactly one pad exists.
-- `him/`: exact 47 x 6 current-first XZ1-HIM input history, gravity projection,
-  phase and action-offset mapping. Optional ONNX Runtime C++ inference checks
-  tensor dimensions and exported metadata.
 
 Joint order is FL, FR, RR, RL; each leg is hip, thigh, shank. Internal units are
 radians and radians/second. IMU data must be expressed in the trained robot body
@@ -63,8 +50,7 @@ offsets are hardware-specific and intentionally not guessed here.
 ## Programs
 
 ```bash
-Sim2Real/xz1/build/xz1_deploy_test
-Sim2Real/xz1/build/xz1_him_config
+Sim2Real/xz1/build/sim2real_hardware_test
 Sim2Real/xz1/build/xz1_imu_reader /dev/serial/by-id/DEVICE [gyro-scale]
 Sim2Real/xz1/build/xz1_motor_test /dev/ttyUSB0 6000000 1 --probe
 Sim2Real/xz1/build/xz1_motor_sequence /dev/ttyUSB0 --probe
