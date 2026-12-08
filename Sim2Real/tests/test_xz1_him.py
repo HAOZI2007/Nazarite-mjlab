@@ -3,7 +3,7 @@
 import unittest
 
 import numpy as np
-from Sim2Real.xz1_him.runtime import (
+from Sim2Real.tools.onnx_benchmark.xz1_him.runtime import (
     Controller,
     ObservationBuilder,
     RobotState,

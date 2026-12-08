@@ -1,7 +1,7 @@
 #pragma once
 
 #include "deployment/config.hpp"
-#include "remote_controler/evdev_gamepad.hpp"
+#include "remote_control/evdev_gamepad.hpp"
 
 #include <memory>
 #include <termios.h>

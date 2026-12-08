@@ -122,10 +122,17 @@ class HardwareIO final : public RobotIO {
         continue;
       }
       const auto& f = result.motors.feedback[i];
+      if (!calibration_.angle_branch_resolved(i)) {
+        calibration_.resolve_angle_branch(i, f.position_rad,
+                                          config_.joint_lower[i], config_.joint_upper[i]);
+        std::cout << "angle_branch id=" << i << " turns="
+                  << calibration_.angle_branch_turns(i) << " q_rad="
+                  << calibration_.joint_position(i, f.position_rad) << '\n';
+      }
       if (f.error || f.warning || (f.enabled && f.timeout_triggered) ||
-          !std::isfinite(f.torque_nm) || std::abs(f.torque_nm) > config_.max_torque ||
+          !std::isfinite(f.torque_nm) ||
           f.driver_temp_c > config_.max_driver_temp || f.winding_temp_c > config_.max_winding_temp) {
-        result.error = "motor fault/warning/torque/temperature at ID " + std::to_string(i);
+        result.error = "motor fault/warning/invalid torque/temperature at ID " + std::to_string(i);
       }
       result.robot.joint_position_rad[i] = calibration_.joint_position(i, f.position_rad);
       result.robot.joint_velocity_rad_s[i] = calibration_.joint_velocity(i, f.speed_rad_s);

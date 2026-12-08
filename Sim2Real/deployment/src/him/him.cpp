@@ -73,9 +73,10 @@ JointTargets HimObservation::targets(const std::array<float,12>& raw_action) con
   for(std::size_t i=0;i<12;++i) {
     require_finite(raw_action[i],"policy action must be finite");
     const float action=std::clamp(raw_action[i],-10.0F,10.0F);
-    result.position_rad[i]=action_offset_[i]+action_scale_[i]*action;
-    if(result.position_rad[i]<joint_lower_[i] || result.position_rad[i]>joint_upper_[i])
-      throw std::out_of_range("policy joint target exceeds XZ2 MJCF joint range");
+    result.requested_position_rad[i]=action_offset_[i]+action_scale_[i]*action;
+    require_finite(result.requested_position_rad[i], "policy target must be finite");
+    result.position_rad[i]=std::clamp(result.requested_position_rad[i],joint_lower_[i],joint_upper_[i]);
+    result.range_limited[i]=result.position_rad[i]!=result.requested_position_rad[i];
     result.kp[i]=xz2_config::kKp[i]; result.kd[i]=xz2_config::kKd[i];
   }
   return result;

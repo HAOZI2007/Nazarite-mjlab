@@ -11,12 +11,12 @@
 | 位置 | 用途 |
 |---|---|
 | `Sim2Real/deployment/` | XZ2-HIM 50 Hz 控制、ONNX 推理、硬件配置、标定、日志和测试 |
-| `Sim2Real/xz1/imu/` | DM BMI088 串口帧解析和读取程序 |
-| `Sim2Real/xz1/motor_control/` | IM6014/N6014 协议、单电机测试和四路异步电机接口 |
-| `Sim2Real/xz1/remote_controler/` | Linux evdev 手柄读取和测试程序 |
-| `Sim2Real/xz1/tests/` | 不接硬件的 C++ 单元测试 |
+| `Sim2Real/hardware/imu/` | DM BMI088 串口帧解析和读取程序 |
+| `Sim2Real/hardware/motor_control/` | IM6014/N6014 协议、单电机测试和四路异步电机接口 |
+| `Sim2Real/hardware/remote_control/` | Linux evdev 手柄读取和测试程序 |
+| `Sim2Real/hardware/tests/` | 不接硬件的 C++ 单元测试 |
 | `Sim2Real/sdk/onnxruntime-linux-x64-1.31.1/` | 已下载的 ONNX Runtime C++ SDK |
-| `Sim2Real/xz1_him/` | Python 版 ONNX 推理耗时/CPU 测试脚本 |
+| `Sim2Real/tools/onnx_benchmark/xz1_him/` | 历史 XZ1 ONNX 推理耗时/CPU 基准脚本（不参与 XZ2 部署） |
 | `Sim2Real/output/` | 之前保存的本机推理、CPU 和内存测试结果 |
 
 关节索引固定为 `FL → FR → RR → RL`，每条腿依次是 `hip → thigh → shank`：
@@ -39,16 +39,15 @@ action 索引相同，使用全局 ID 0–11；若实际电机仍配置成每路
 
 ```bash
 cd /home/haozi/桌面/Nazarite-mjlab
-cmake -S Sim2Real/xz1 -B Sim2Real/xz1/build
-cmake --build Sim2Real/xz1/build -j2
-ctest --test-dir Sim2Real/xz1/build --output-on-failure
+cmake -S Sim2Real/hardware -B Sim2Real/hardware/build
+cmake --build Sim2Real/hardware/build -j2
+ctest --test-dir Sim2Real/hardware/build --output-on-failure
 ```
 
 硬件驱动和单项工具本身不需要 ONNX Runtime。完整 XZ2 部署入口需要 C++ SDK，
 第 3 节和第 10 节的命令已显式指定仓库内 SDK 路径。
 
-```bash
-成功后，单项硬件测试程序在 `Sim2Real/xz1/build/`。完整部署程序应按第 10 节从
+成功后，单项硬件测试程序在 `Sim2Real/hardware/build/`。完整部署程序应按第 10 节从
 `Sim2Real/deployment/` 单独编译。
 
 ## 3. 运行 XZ2 部署软件模拟
@@ -87,7 +86,7 @@ ctest --test-dir Sim2Real/deployment/build --output-on-failure
 - IMU 波特率在 `imu_reader.cpp` 中设为 `921600`；最后一个命令行参数是“原始陀螺数值
   乘多少变成 rad/s”，默认按度/秒乘 `0.0174532925`。若设备直接输出 rad/s 才传 `1`。
 - 手柄最大速度和 deadzone 是 `EvdevGamepad` 构造函数的默认参数，位于
-  `remote_controler/evdev_gamepad.hpp`。目前没有单独的配置文件或命令行参数。
+  `remote_control/evdev_gamepad.hpp`。目前没有单独的配置文件或命令行参数。
 - 单电机测试的运动上限位于 `motor_control/motor_test.cpp`：相对移动不超过
   `0.2 rad`，`Kp ≤ 5`、`Kd ≤ 1`、时长不超过 `5 s`。不要为了方便绕过这些限制。
 
@@ -100,13 +99,13 @@ ctest --test-dir Sim2Real/deployment/build --output-on-failure
 列出系统识别到的模拟摇杆设备：
 
 ```bash
-Sim2Real/xz1/build/xz1_gamepad_test --list
+Sim2Real/hardware/build/gamepad_test --list
 ```
 
 找到 `/dev/input/eventX` 后运行：
 
 ```bash
-Sim2Real/xz1/build/xz1_gamepad_test /dev/input/eventX
+Sim2Real/hardware/build/gamepad_test /dev/input/eventX
 ```
 
 它每 20 ms 打印一行 `vx_m_s,vy_m_s,yaw_rate_rad_s,reset`，前两项单位 m/s，第三项 rad/s。默认左摇杆 Y 控制前进/后退、左摇杆 X
@@ -124,7 +123,7 @@ ls -l /dev/serial/by-id/ /dev/ttyACM* /dev/ttyUSB* 2>/dev/null
 然后把设备替换成实际路径：
 
 ```bash
-Sim2Real/xz1/build/xz1_imu_reader /dev/serial/by-id/你的设备路径
+Sim2Real/hardware/build/imu_reader /dev/serial/by-id/你的设备路径
 ```
 
 程序输出角速度和四元数。使用前要确认 BMI088 输出已开启陀螺和四元数帧，并核对
@@ -137,14 +136,14 @@ Sim2Real/xz1/build/xz1_imu_reader /dev/serial/by-id/你的设备路径
 读取并打印反馈：
 
 ```bash
-Sim2Real/xz1/build/xz1_motor_test /dev/ttyUSB0 6000000 1 --probe
+Sim2Real/hardware/build/motor_test /dev/ttyUSB0 6000000 1 --probe
 ```
 
 `6000000` 是波特率，`1` 是电机 ID。参考程序也支持 `4000000`。运动测试会真实驱动
 电机，只能在输出轴空载、周围清空且能够立即断开电源时使用：
 
 ```bash
-Sim2Real/xz1/build/xz1_motor_test /dev/ttyUSB0 6000000 1 \
+Sim2Real/hardware/build/motor_test /dev/ttyUSB0 6000000 1 \
   --move 0.05 1.0 0.2 2
 ```
 
@@ -154,7 +153,7 @@ STOP；软件 STOP 不是硬件急停，必须确保有可触及的电源断开�
 
 ### 通道一三电机：非阻塞 0 → 50 → 0 rad 测试
 
-独立程序 `xz1_motor_sequence` 复用 `AsyncMotorSystem`，只启用模块通道一，管理 ID
+独立程序 `motor_sequence` 复用 `AsyncMotorSystem`，只启用模块通道一，管理 ID
 `0、1、2`，固定使用 `6000000 bps`。其余三路不需要连接或存在。主线程以 50 Hz
 提交三台电机的目标，后台线程在同一 485 总线上依次收发，不在主线程等待串口反馈。
 
@@ -163,21 +162,21 @@ STOP；软件 STOP 不是硬件急停，必须确保有可触及的电源断开�
 也不是转子角度。`0 rad` 指当前电机反馈坐标的零位，不执行编码器清零或机械零位标定。
 请固定电机本体、保持输出轴周围清空，并准备好断电开关。
 
-在小电脑上同步最新的 `Sim2Real/xz1/` 源码后，以下命令统一在
+在小电脑上同步最新的 `Sim2Real/hardware/` 源码后，以下命令统一在
 `~/桌面/xz1-sim2real`（包含 `Sim2Real` 的项目根目录）执行：
 只同步源码，不要从原电脑复制 `build/` 编译目录。
 
 ```bash
 cd ~/桌面/xz1-sim2real
-cmake -S Sim2Real/xz1 -B Sim2Real/xz1/build
-cmake --build Sim2Real/xz1/build -j2
-ctest --test-dir Sim2Real/xz1/build --output-on-failure
+cmake -S Sim2Real/hardware -B Sim2Real/hardware/build
+cmake --build Sim2Real/hardware/build -j2
+ctest --test-dir Sim2Real/hardware/build --output-on-failure
 ```
 
 确认通道一对应的设备路径，再只发 STOP 探测三台电机（设备不一定是 `/dev/ttyUSB0`）：
 
 ```bash
-Sim2Real/xz1/build/xz1_motor_sequence /dev/ttyUSB0 --probe
+Sim2Real/hardware/build/motor_sequence /dev/ttyUSB0 --probe
 ```
 
 探测会持续约 2 秒，输出 `serial_sweep_hz`，表示后台每秒完整访问三台电机的轮数。
@@ -187,7 +186,7 @@ Sim2Real/xz1/build/xz1_motor_sequence /dev/ttyUSB0 --probe
 确认能读到三台电机的 `id`、`q`（输出轴角度，rad）和 `v`（rad/s）后，执行完整运动：
 
 ```bash
-Sim2Real/xz1/build/xz1_motor_sequence /dev/ttyUSB0 --run
+Sim2Real/hardware/build/motor_sequence /dev/ttyUSB0 --run
 ```
 
 程序首先读取 STOP 反馈，从各自当前角度平滑回到 `0 rad`；三台电机都到位并稳定
@@ -200,7 +199,7 @@ Sim2Real/xz1/build/xz1_motor_sequence /dev/ttyUSB0 --run
 以下四个参数；它们只影响这个独立测试程序，不修改 HIM 模型配置：
 
 ```bash
-Sim2Real/xz1/build/xz1_motor_sequence /dev/ttyUSB0 --run \
+Sim2Real/hardware/build/motor_sequence /dev/ttyUSB0 --run \
   --speed 0.5 --kp 2 --kd 0.3
 ```
 
@@ -219,8 +218,8 @@ Sim2Real/xz1/build/xz1_motor_sequence /dev/ttyUSB0 --run \
 以下命令从 **Sim2Real 目录** 执行：
 
 ```bash
-cmake --build xz1/build -j2
-./xz1/build/xz1_motor_sequence /dev/ttyUSB0 --zero \
+cmake --build hardware/build -j2
+./hardware/build/motor_sequence /dev/ttyUSB0 --zero \
   --max-start-rad 200 --speed 5 --accel 2 --kp 10 --kd 0.5
 ```
 
@@ -233,7 +232,7 @@ cmake --build xz1/build -j2
 若要在 50 rad 单程中达到 `5 rad/s`，使用：
 
 ```bash
-Sim2Real/xz1/build/xz1_motor_sequence /dev/ttyUSB0 --run \
+Sim2Real/hardware/build/motor_sequence /dev/ttyUSB0 --run \
   --speed 5 --accel 2 --kp 10 --kd 0.5
 ```
 
@@ -250,15 +249,15 @@ Sim2Real/xz1/build/xz1_motor_sequence /dev/ttyUSB0 --run \
 不接硬件预览阶段和预计时间：
 
 ```bash
-Sim2Real/xz1/build/xz1_motor_sequence /dev/ttyUSB0 --preview
-Sim2Real/xz1/build/xz1_motor_sequence --help
+Sim2Real/hardware/build/motor_sequence /dev/ttyUSB0 --preview
+Sim2Real/hardware/build/motor_sequence --help
 ```
 
 预览不打开串口，预计时间假设初始角度为零。运行时每约 0.5 秒输出反馈，并报告后台
 完成的轮询次数 `cycles`、错过的周期数 `missed`。阶段完成时的 `max_submit_us` 是主线程
 提交命令所花的最大时间，不包括串口往返时间。源码参数和阶段位于
-[`motor_sequence.cpp`](xz1/motor_control/motor_sequence.cpp)，平滑轨迹位于
-[`position_ramp.hpp`](xz1/motor_control/position_ramp.hpp)。
+[`motor_sequence.cpp`](hardware/motor_control/motor_sequence.cpp)，平滑轨迹位于
+[`position_ramp.hpp`](hardware/motor_control/position_ramp.hpp)。
 
 #### 回零停在约 0.15–0.24 rad，或实际通信只有约 16 Hz
 
@@ -269,7 +268,7 @@ Sim2Real/xz1/build/xz1_motor_sequence --help
 先只做回零测试，显式使用原 Python 单电机测试默认的增益，并降低目标速度：
 
 ```bash
-Sim2Real/xz1/build/xz1_motor_sequence /dev/ttyUSB0 --zero \
+Sim2Real/hardware/build/motor_sequence /dev/ttyUSB0 --zero \
   --speed 0.5 --kp 5 --kd 0.5
 ```
 
@@ -283,7 +282,7 @@ Sim2Real/xz1/build/xz1_motor_sequence /dev/ttyUSB0 --zero \
 独立三电机程序的可选 Kp 上限因此扩到 10，默认仍为 2；可继续只做回零测试：
 
 ```bash
-Sim2Real/xz1/build/xz1_motor_sequence /dev/ttyUSB0 --zero \
+Sim2Real/hardware/build/motor_sequence /dev/ttyUSB0 --zero \
   --speed 0.5 --kp 10 --kd 0.5
 ```
 
@@ -299,7 +298,7 @@ Sim2Real/xz1/build/xz1_motor_sequence /dev/ttyUSB0 --zero \
 cat /sys/bus/usb-serial/devices/ttyUSB0/latency_timer
 printf '1\n' | sudo tee /sys/bus/usb-serial/devices/ttyUSB0/latency_timer
 cat /sys/bus/usb-serial/devices/ttyUSB0/latency_timer
-Sim2Real/xz1/build/xz1_motor_sequence /dev/ttyUSB0 --probe
+Sim2Real/hardware/build/motor_sequence /dev/ttyUSB0 --probe
 ```
 
 这项设置需要系统管理员权限，只对当前设备生效，拔插或重启后应重新检查。若换了通道，
@@ -310,7 +309,7 @@ Sim2Real/xz1/build/xz1_motor_sequence /dev/ttyUSB0 --probe
 
 ### 通道一三电机：速度环 0 → 10 → 0 rad/s 测试
 
-仍使用 `xz1_motor_sequence` 和同一个异步驱动，通道一挂 ID `0、1、2`，固定 6 Mbps、
+仍使用 `motor_sequence` 和同一个异步驱动，通道一挂 ID `0、1、2`，固定 6 Mbps、
 50 Hz。新增 `--velocity` 是独立速度控制模式：`Kp=0`，目标位置和力矩前馈均为零，
 命令的 `speed_rad_s` 为目标速度，`Kd` 为电机内部速度反馈的比例系数，即
 `torque ≈ Kd × (v_target - v_feedback)`。它不使用位置轨迹来间接实现速度控制，
@@ -319,14 +318,14 @@ Sim2Real/xz1/build/xz1_motor_sequence /dev/ttyUSB0 --probe
 在项目根目录运行：
 
 ```bash
-Sim2Real/xz1/build/xz1_motor_sequence /dev/ttyUSB0 --velocity \
+Sim2Real/hardware/build/motor_sequence /dev/ttyUSB0 --velocity \
   --speed 10 --accel 2 --kd 1 --hold 3
 ```
 
 如果终端已经在 `Sim2Real/` 内，则运行：
 
 ```bash
-./xz1/build/xz1_motor_sequence /dev/ttyUSB0 --velocity \
+./hardware/build/motor_sequence /dev/ttyUSB0 --velocity \
   --speed 10 --accel 2 --kd 1 --hold 3
 ```
 
@@ -358,11 +357,11 @@ Sim2Real/xz1/build/xz1_motor_sequence /dev/ttyUSB0 --velocity \
 预览阶段和预计时间，不打开串口：
 
 ```bash
-./xz1/build/xz1_motor_sequence /dev/ttyUSB0 --velocity-preview
+./hardware/build/motor_sequence /dev/ttyUSB0 --velocity-preview
 ```
 
-协议接口 [`velocity_command()`](xz1/motor_control/im6014.hpp) 可用于后续速度控制，
-平滑速度轨迹位于 [`velocity_ramp.hpp`](xz1/motor_control/velocity_ramp.hpp)。
+协议接口 [`velocity_command()`](hardware/motor_control/im6014.hpp) 可用于后续速度控制，
+平滑速度轨迹位于 [`velocity_ramp.hpp`](hardware/motor_control/velocity_ramp.hpp)。
 
 ### 四路异步电机控制
 
@@ -383,7 +382,7 @@ action 索引 0–11：
 
 ```bash
 ls /dev/ttyUSB*
-Sim2Real/xz1/build/xz1_motor_system_probe \
+Sim2Real/hardware/build/motor_system_probe \
   /dev/ttyUSB0 /dev/ttyUSB1 /dev/ttyUSB2 /dev/ttyUSB3 6000000 action 2
 ```
 
@@ -394,13 +393,13 @@ Sim2Real/xz1/build/xz1_motor_system_probe \
 `kPerLegMotorIds`。`calibrated_target` 必须先做完方向和零偏置到 URDF 角度的换算：
 
 ```cpp
-nazarite::xz1::motor::LegDevices ports{
+nazarite::hardware::motor::LegDevices ports{
     "/dev/ttyUSB0", "/dev/ttyUSB1", "/dev/ttyUSB2", "/dev/ttyUSB3"};
-nazarite::xz1::motor::AsyncMotorSystem bus(
-    ports, 6000000, nazarite::xz1::motor::kActionIndexMotorIds);
-nazarite::xz1::motor::MotorCommands commands{};
+nazarite::hardware::motor::AsyncMotorSystem bus(
+    ports, 6000000, nazarite::hardware::motor::kActionIndexMotorIds);
+nazarite::hardware::motor::MotorCommands commands{};
 for (std::size_t i = 0; i < commands.size(); ++i) {
-  commands[i] = nazarite::xz1::motor::position_command(
+  commands[i] = nazarite::hardware::motor::position_command(
       static_cast<std::uint8_t>(i), calibrated_target[i], kp[i], kd[i]);
 }
 bus.submit_commands(commands);  // 不等待串口反馈
@@ -418,13 +417,13 @@ const auto latest_state = bus.snapshot();
 ```bash
 conda activate mjlab_env
 cd /home/haozi/桌面/Nazarite-mjlab
-python -m Sim2Real.xz1_him --warmup 100 --iterations 1000
+python -m Sim2Real.tools.onnx_benchmark.xz1_him --warmup 100 --iterations 1000
 ```
 
 按 50 Hz 等周期运行 30 秒并测 CPU：
 
 ```bash
-python -m Sim2Real.xz1_him --hz 50 --iterations 1500
+python -m Sim2Real.tools.onnx_benchmark.xz1_him --hz 50 --iterations 1500
 ```
 
 测进程 RSS 内存的脚本目前是一次性测试工具，不是 C++ 部署主程序的一部分。
@@ -434,7 +433,7 @@ python -m Sim2Real.xz1_him --hz 50 --iterations 1500
 ## 7. 常见问题
 
 - **CMake 找不到源文件**：在仓库根目录重新执行第 2 节命令。CMakeLists 已按当前
-  `motor_control/`、`remote_controler/` 文件夹配置。
+  `motor_control/`、`remote_control/` 文件夹配置。
 - **提示找不到 ONNX Runtime C++ SDK**：确认下面两个文件都存在，或使用第 2 节的
   `-DONNXRUNTIME_ROOT=...` 参数：
   `Sim2Real/sdk/onnxruntime-linux-x64-1.31.1/include/onnxruntime_cxx_api.h` 和
@@ -459,8 +458,8 @@ IMU 输出，最后在安全夹具/空载条件下测试单个电机。待确认
 
 ```bash
 cd /home/haozi/桌面/Nazarite-mjlab/Sim2Real
-cmake --build xz1/build -j2
-./xz1/build/xz1_motor_calibrator \
+cmake --build hardware/build -j2
+./hardware/build/motor_calibrator \
   --output-dir tools/define_motor/output \
   /dev/ttyUSB0 /dev/ttyUSB1 /dev/ttyUSB2 /dev/ttyUSB3
 ```
@@ -475,8 +474,8 @@ cmake --build xz1/build -j2
 
 ## 10. XZ2-HIM 完整 50 Hz 部署入口
 
-主程序在 [`deployment/`](deployment/)，模型存放于 `deployment/load_model/`。
-配置、标定读取、启动状态机、后台硬件接口和日志按模块分类，复用 `xz1/` 的驱动。
+主程序在 [`deployment/`](deployment/)，模型存放于 `deployment/models/`。
+配置、标定读取、启动状态机、后台硬件接口和日志按模块分类，复用 `hardware/` 的驱动。
 完整参数和操作说明见 [`deployment/README.md`](deployment/README.md)。
 
 下面命令从 `Sim2Real` 目录执行：
@@ -490,6 +489,6 @@ cmake --build deployment/build -j2
 实机前先编辑 `deployment/configs/xz2_him.conf`，将网页导出的完整真实标定 TXT 放到
 `deployment/calibration/motor_offsets.txt`。依次使用 `--check` 检查配置和模型、
 `--dry-run` 读取实机状态推理（仅发送 STOP），最后 `--run` 进入待机。
-键盘 `1` 启动平滑站立，ready 后 `2` 接管 HIM，空格/q/Ctrl+C 停止；手柄为
-Start、A、B/Back。站立发送目标与承重反馈的到位参考分别配置，不要求二者数值相等。
+键盘 `1` 启动平滑站立，ready 后 `2` 接管 HIM，空格/q/Ctrl+C 停止；手柄 X 启动站立、
+Y 接管 HIM，B/Back 停止。站立发送目标与承重反馈的到位参考分别配置，不要求二者数值相等。
 新程序已接通软件闭环，但尚未完成真实机器人承重站立和行走验证。

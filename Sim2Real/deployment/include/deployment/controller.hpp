@@ -2,6 +2,7 @@
 
 #include "deployment/config.hpp"
 #include "deployment/trajectory.hpp"
+#include "deployment/safety_monitor.hpp"
 
 #include <functional>
 #include <optional>
@@ -18,10 +19,10 @@ class Controller {
 
  private:
   void enter(Stage stage, double now);
-  void check_state(const State& state) const;
-  void check_output(const State& state, const Output& output) const;
+  void limit_target(Output& output) const;
 
   Config config_;
+  SafetyMonitor safety_;
   Inference inference_;
   him::HimObservation observation_;
   Stage stage_{Stage::Waiting};
@@ -32,6 +33,8 @@ class Controller {
   Joints previous_action_{};
   Output previous_;
   std::array<float, 3> command_{};
+  Joints down_pose_{};
+  bool has_down_pose_{false};
   std::optional<StandTrajectory> trajectory_;
 };
 

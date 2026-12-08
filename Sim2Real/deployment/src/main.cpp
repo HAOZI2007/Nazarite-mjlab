@@ -36,24 +36,27 @@ struct Options {
 };
 
 void help() {
-  std::cout << "Usage: xz2_him_deploy --mock|--dry-run|--run|--check [options]\n"
+  std::cout << "Usage: xz2_him_deploy --mock|--dry-run|--diagnose|--run|--check [options]\n"
             << "  --config PATH     Hardware/startup/safety configuration\n"
             << "  --model PATH      Override ONNX model (relative to current directory)\n"
             << "  --seconds N       Stop after N seconds; default 0 means until STOP\n"
             << "  --auto-start      Mock only: exercise standing and HIM automatically\n"
             << "--mock: synthetic sensors and motor follower, real ONNX inference\n"
             << "--dry-run: real sensors and inference; motors receive STOP frames only\n"
+            << "--diagnose: read real sensors, infer once, report every joint target; no position commands\n"
             << "--run: real motors; waits for operator before enabling\n"
             << "--check: validate config/model/calibration; never open devices\n"
-            << "Keys: 1=stand, 2=HIM (after ready), space/q/Esc=STOP and exit\n"
-            << "Gamepad: Start=stand, A=HIM, B/Back=STOP. Ctrl+C also sends STOP.\n";
+            << "Keys: 1=stand, 2=HIM (after ready), 3=lie down, 4=damping, space/q/Esc=STOP and exit\n"
+            << "Gamepad: X=stand, Y=HIM, A=lie down, RB=damping, B/Back=STOP (configurable codes).\n"
+            << "Damping stays enabled with Kp=0; it does not support body weight. Ctrl+C sends STOP.\n";
 }
 
 Options options(int argc, char** argv) {
   Options result;
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
-    if (arg == "--mock" || arg == "--dry-run" || arg == "--run" || arg == "--check") {
+    if (arg == "--mock" || arg == "--dry-run" || arg == "--diagnose" ||
+        arg == "--run" || arg == "--check") {
       if (!result.mode.empty()) throw std::invalid_argument("select exactly one mode");
       result.mode = arg;
     } else if (arg == "--auto-start") result.auto_start = true;
@@ -71,7 +74,7 @@ Options options(int argc, char** argv) {
       }
     } else throw std::invalid_argument("unknown option: " + arg);
   }
-  if (result.mode.empty()) throw std::invalid_argument("select --mock, --dry-run, --run or --check");
+  if (result.mode.empty()) throw std::invalid_argument("select --mock, --dry-run, --diagnose, --run or --check");
   if (result.auto_start && result.mode != "--mock") throw std::invalid_argument("--auto-start is mock only");
   return result;
 }
@@ -88,9 +91,28 @@ int main(int argc, char** argv) {
     if (!args.model.empty()) config.model = args.model;
     const bool mock = args.mode == "--mock";
     const bool dry_run = args.mode == "--dry-run";
+    const bool diagnose = args.mode == "--diagnose";
     std::cout << "mode=" << args.mode << " control_hz=50 model=" << config.model
               << "\nconfig=" << std::filesystem::absolute(args.config)
               << "\nlog=" << config.log << '\n';
+    std::cout << "tracking_error=warning_only threshold_rad=" << config.max_tracking_error
+              << " duration_seconds=" << config.tracking_warn_seconds << '\n';
+    std::cout << "attitude=warning_only joint_feedback=warning_only policy_feedback=clamped"
+              << " feedback_speed_limit_rad_s=" << config.max_joint_speed << '\n';
+    std::cout << "estimated_pd_torque=warning_only feedback_torque=warning_only"
+              << " threshold_nm=" << config.max_torque << " torque_gain_reduction=none\n";
+    if (config.tracking_error_enabled) {
+      std::cout << "legacy safety.tracking_error_enabled=true ignored: tracking is warning-only\n";
+    }
+    std::cout << "attitude_limits_rad roll=" << config.max_roll << " pitch=" << config.max_pitch
+              << " window=" << config.tilt_window_samples << " trigger=" << config.tilt_trigger_samples << '\n';
+    std::cout << "runtime_kp=";
+    for (float v : config.motor_kp) std::cout << v * config.kp_scale << ' ';
+    std::cout << "\nruntime_kd=";
+    for (float v : config.motor_kd) std::cout << v * config.kd_scale << ' ';
+    std::cout << "\ndamping_kd=" << config.damping_kd << '\n';
+    std::cout << "policy_targets=XML_clamp target_slew=rate_limit max_rad_s="
+              << config.max_target_speed << '\n';
     h::OnnxPolicy policy(config.model.string(), config.default_joint_position,
                          config.action_scale, config.kp, config.kd, config.robot);
     d::Calibration calibration = mock ? d::Calibration::identity_for_mock()
@@ -113,7 +135,8 @@ int main(int argc, char** argv) {
     d::Telemetry telemetry(config.log);
     std::signal(SIGINT, on_signal);
     std::signal(SIGTERM, on_signal);
-    robot = mock ? d::make_mock_io(config) : d::make_hardware_io(config, calibration, !dry_run);
+    robot = mock ? d::make_mock_io(config) : d::make_hardware_io(config, calibration,
+                                                                  !dry_run && !diagnose);
     StopGuard stop_guard{*robot};  // Runs before telemetry teardown on every exit.
 
     const auto startup = d::Clock::now();
@@ -126,6 +149,40 @@ int main(int argc, char** argv) {
         throw std::runtime_error("startup timed out: need fresh feedback from all 12 motors and IMU");
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+
+    if (diagnose) {
+      const auto state = robot->read();
+      if (!state.error.empty()) throw std::runtime_error(state.error);
+      if (!state.ready) throw std::runtime_error("fresh feedback from all motors and IMU is required");
+      h::HimObservation observation(config.default_joint_position, config.action_offset,
+                                    config.action_scale, config.joint_lower, config.joint_upper,
+                                    config.control_dt, config.phase_period);
+      const auto input = observation.build(d::limit_policy_feedback(state.robot, config), {0, 0, 0}, {});
+      const auto action = policy.infer(input);
+      constexpr std::array<const char*, 12> names{
+          "FL_hip", "FL_thigh", "FL_shank", "FR_hip", "FR_thigh", "FR_shank",
+          "RR_hip", "RR_thigh", "RR_shank", "RL_hip", "RL_thigh", "RL_shank"};
+      bool any_violation = false;
+      std::cout << "read-only one-step HIM diagnostic; no motor position targets sent\n"
+                << "ID joint q_feedback_rad q_feedback_deg policy_action target_rad target_deg "
+                   "xml_min_rad xml_max_rad feedback_check target_check\n";
+      for (std::size_t i = 0; i < action.size(); ++i) {
+        const float q = state.robot.joint_position_rad[i];
+        const float target = config.action_offset[i] + config.action_scale[i] * action[i];
+        const bool feedback_bad = q < config.joint_lower[i] || q > config.joint_upper[i];
+        const bool target_bad = target < config.joint_lower[i] || target > config.joint_upper[i];
+        any_violation = any_violation || feedback_bad || target_bad;
+        std::cout << i << ' ' << names[i] << ' ' << q << ' ' << q * 180.0F / 3.14159265F
+                  << ' ' << action[i] << ' ' << target << ' ' << target * 180.0F / 3.14159265F
+                  << ' ' << config.joint_lower[i] << ' ' << config.joint_upper[i]
+                  << ' ' << (feedback_bad ? "OUT_OF_RANGE" : "OK")
+                  << ' ' << (target_bad ? "OUT_OF_RANGE" : "OK") << '\n';
+      }
+      robot->stop();
+      std::cout << (any_violation ? "diagnostic found range violation\n"
+                                  : "all feedback and one-step targets are within XML limits\n");
+      return any_violation ? 2 : 0;
     }
 
     auto control_config = config;
@@ -142,7 +199,7 @@ int main(int argc, char** argv) {
                                          config.phase_period);
     d::Joints shadow_action{};
     std::cout << (dry_run ? "STOP-only shadow inference; no motor enables.\n" :
-        "Waiting: 1/Start=stand; after ready 2/A=HIM; space/q/B/Back=STOP.\n");
+        "Waiting: 1/X=stand; after ready 2/Y=HIM; 3/A=lie down; 4/RB=damping; space/q/B/Back=STOP.\n");
     const auto begin = d::Clock::now();
     auto next = begin;
     constexpr auto period = std::chrono::milliseconds(20);
@@ -169,15 +226,24 @@ int main(int argc, char** argv) {
         // Reuse all state guards without simulating a standing trajectory on a
         // stationary real robot. Only the hypothetical policy targets are logged.
         d::Input idle;
-        (void)controller.step(state, idle, elapsed);
-        const auto obs = shadow_observation.build(state.robot, input.velocity, shadow_action);
+        const auto checked = controller.step(state, idle, elapsed);
+        const auto obs = shadow_observation.build(d::limit_policy_feedback(state.robot, config),
+                                                  input.velocity, shadow_action);
         const auto started = d::Clock::now();
         shadow_action = policy.infer(obs);
         output = d::Output{};
+        output.safety = checked.safety;
         output.stage = d::Stage::Policy;
-        output.action = shadow_action;
         output.command = input.velocity;
-        output.target = shadow_observation.targets(shadow_action).position_rad;
+        const auto targets = shadow_observation.targets(shadow_action);
+        output.target = targets.position_rad;
+        output.requested_target = targets.requested_position_rad;
+        output.range_limited = targets.range_limited;
+        for (std::size_t i = 0; i < shadow_action.size(); ++i) {
+          shadow_action[i] = std::clamp((output.target[i] - config.action_offset[i]) /
+                                       config.action_scale[i], -10.0F, 10.0F);
+        }
+        output.action = shadow_action;
         output.inference_ms = std::chrono::duration<double, std::milli>(d::Clock::now() - started).count();
         shadow_observation.advance();
       } else output = controller.step(state, input, elapsed);

@@ -18,6 +18,21 @@ Telemetry::Telemetry(const std::filesystem::path& path) {
           << ",motor_q" << i;
   }
   for (int leg = 0; leg < 4; ++leg) file_ << ",serial_ms" << leg << ",missed" << leg;
+  for (int i = 0; i < 12; ++i) {
+    file_ << ",requested_target" << i << ",range_limited" << i << ",slew_limited" << i;
+  }
+  file_ << ",roll_rad,pitch_rad";
+  for (int i = 0; i < 12; ++i) {
+    file_ << ",tracking_error" << i << ",tracking_seconds" << i << ",tracking_warning" << i;
+  }
+  file_ << ",roll_warning,pitch_warning,stand_blocked";
+  for (int i = 0; i < 12; ++i) {
+    file_ << ",joint_angle_warning" << i << ",joint_speed_warning" << i;
+  }
+  for (int i = 0; i < 12; ++i) {
+    file_ << ",estimated_pd_torque" << i << ",estimated_torque_warning" << i
+          << ",feedback_torque_warning" << i;
+  }
   file_ << '\n' << std::fixed << std::setprecision(6);
   thread_ = std::thread(&Telemetry::run, this);
 }
@@ -42,6 +57,10 @@ void Telemetry::run() noexcept {
   try {
     double last_print = -1;
     Stage last_stage = Stage::Waiting;
+    std::array<bool, 12> last_warning{};
+    std::array<bool, 12> last_angle_warning{}, last_speed_warning{};
+    std::array<bool, 12> last_estimated_torque_warning{}, last_feedback_torque_warning{};
+    bool last_roll_warning = false, last_pitch_warning = false, last_stand_blocked = false;
     while (true) {
       Record row;
       {
@@ -77,12 +96,78 @@ void Telemetry::run() noexcept {
         file_ << ',' << row.state.motors.last_leg_work_ms[leg]
               << ',' << row.state.motors.missed_deadlines[leg];
       }
+      unsigned range_mask = 0, slew_mask = 0;
+      for (std::size_t i = 0; i < 12; ++i) {
+        file_ << ',' << o.requested_target[i] << ',' << o.range_limited[i] << ',' << o.slew_limited[i];
+        if (o.range_limited[i]) range_mask |= 1U << i;
+        if (o.slew_limited[i]) slew_mask |= 1U << i;
+      }
+      file_ << ',' << o.safety.roll_rad << ',' << o.safety.pitch_rad;
+      for (std::size_t i = 0; i < 12; ++i) {
+        file_ << ',' << o.safety.tracking_error[i] << ',' << o.safety.tracking_seconds[i]
+              << ',' << o.safety.tracking_warning[i];
+        if (o.safety.tracking_warning[i] != last_warning[i]) {
+          std::cout << "tracking_" << (o.safety.tracking_warning[i] ? "warning" : "recovered")
+                    << " id=" << i << " error_rad=" << o.safety.tracking_error[i]
+                    << " duration_seconds=" << o.safety.tracking_seconds[i]
+                    << " t=" << row.seconds << '\n';
+        }
+      }
+      last_warning = o.safety.tracking_warning;
+      const auto report = [&](const char* name, bool warning, bool previous, float value) {
+        if (warning != previous) {
+          std::cout << name << (warning ? "_warning" : "_recovered")
+                    << " value_rad=" << value << " t=" << row.seconds << '\n';
+        }
+      };
+      file_ << ',' << o.safety.roll_warning << ',' << o.safety.pitch_warning
+            << ',' << o.safety.stand_blocked;
+      report("roll", o.safety.roll_warning, last_roll_warning, o.safety.roll_rad);
+      report("pitch", o.safety.pitch_warning, last_pitch_warning, o.safety.pitch_rad);
+      last_roll_warning = o.safety.roll_warning;
+      last_pitch_warning = o.safety.pitch_warning;
+      if (o.safety.stand_blocked && !last_stand_blocked) {
+        std::cout << "stand_request_ignored: joints are moving; retry X when stationary\n";
+      }
+      last_stand_blocked = o.safety.stand_blocked;
+      for (std::size_t i = 0; i < 12; ++i) {
+        file_ << ',' << o.safety.joint_angle_warning[i] << ',' << o.safety.joint_speed_warning[i];
+        if (o.safety.joint_angle_warning[i] != last_angle_warning[i]) {
+          std::cout << "joint_angle_" << (o.safety.joint_angle_warning[i] ? "warning" : "recovered")
+                    << " id=" << i << " q_rad=" << row.state.robot.joint_position_rad[i]
+                    << " t=" << row.seconds << '\n';
+        }
+        if (o.safety.joint_speed_warning[i] != last_speed_warning[i]) {
+          std::cout << "joint_speed_" << (o.safety.joint_speed_warning[i] ? "warning" : "recovered")
+                    << " id=" << i << " dq_rad_s=" << row.state.robot.joint_velocity_rad_s[i]
+                    << " t=" << row.seconds << '\n';
+        }
+      }
+      last_angle_warning = o.safety.joint_angle_warning;
+      last_speed_warning = o.safety.joint_speed_warning;
+      for (std::size_t i = 0; i < 12; ++i) {
+        file_ << ',' << o.estimated_pd_torque[i] << ',' << o.estimated_torque_warning[i]
+              << ',' << o.safety.feedback_torque_warning[i];
+        if (o.estimated_torque_warning[i] != last_estimated_torque_warning[i]) {
+          std::cout << "estimated_torque_" << (o.estimated_torque_warning[i] ? "warning" : "recovered")
+                    << " id=" << i << " torque_nm=" << o.estimated_pd_torque[i]
+                    << " t=" << row.seconds << '\n';
+        }
+        if (o.safety.feedback_torque_warning[i] != last_feedback_torque_warning[i]) {
+          std::cout << "feedback_torque_" << (o.safety.feedback_torque_warning[i] ? "warning" : "recovered")
+                    << " id=" << i << " torque_nm=" << row.state.motors.feedback[i].torque_nm
+                    << " t=" << row.seconds << '\n';
+        }
+      }
+      last_estimated_torque_warning = o.estimated_torque_warning;
+      last_feedback_torque_warning = o.safety.feedback_torque_warning;
       file_ << '\n';
       if (row.seconds - last_print >= 1 || o.stage != last_stage) {
         std::cout << std::fixed << std::setprecision(3)
                   << "t=" << row.seconds << " stage=" << stage_name(o.stage)
                   << " motor_enabled=" << o.enabled << " work_ms=" << row.work_ms
-                  << " inference_ms=" << o.inference_ms << '\n';
+                  << " inference_ms=" << o.inference_ms
+                  << " range_limit_mask=" << range_mask << " slew_limit_mask=" << slew_mask << '\n';
         file_.flush();
         last_print = row.seconds;
         last_stage = o.stage;

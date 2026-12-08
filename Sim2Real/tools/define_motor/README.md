@@ -1,4 +1,4 @@
-# XZ1 电机角度标定网页
+# 四足机器人电机角度标定网页
 
 这个工具只读取 IM6014 反馈并发送 STOP 帧，不发送位置或速度目标。网页显示 12 个全局
 电机 ID（0–11），但允许任意数量的电机在线；单个 ID 无反馈不会停止其他电机的读取。
@@ -14,13 +14,13 @@
 在 `Sim2Real` 目录编译：
 
 ```bash
-cmake --build xz1/build -j2
+cmake --build hardware/build -j2
 ```
 
 连接四路 USB-RS485 后启动。设备顺序按 `FL、FR、RR、RL`：
 
 ```bash
-./xz1/build/xz1_motor_calibrator \
+./hardware/build/motor_calibrator \
   --output-dir tools/define_motor/output \
   /dev/ttyUSB0 /dev/ttyUSB1 /dev/ttyUSB2 /dev/ttyUSB3
 ```
@@ -40,8 +40,8 @@ cmake --build xz1/build -j2
 4. 将关节摆到已知 XML 角度的姿态，填写 XML 角度，按“固定”锁存对应反馈值。
 
 XML 正方向由关节 `axis` 按右手定则确定，不能仅说顺时针/逆时针而不说明观察方向。
-当前 `xz1.xml` 的髋关节轴是局部 `+X`，大腿和小腿关节轴是局部 `+Y`，需按各关节
-坐标系判断。也可在仿真里把目标关节角略微增大，观察实物应朝哪个方向转动。
+本项目 XZ2 模型的髋关节轴是局部 `+X`，大腿和小腿关节轴是局部 `+Y`，
+请以当前部署使用的 XML/MJCF 为准，并按各关节坐标系判断。也可在仿真里把目标关节角略微增大，观察实物应朝哪个方向转动。
 一次静态角度配对只能确定偏置，不能同时确定方向；先测方向再配对角度。
 页面不会主动驱动电机旋转，“固定”只锁存读数，不锁住电机。
 
@@ -84,7 +84,7 @@ id sign feedback_angle_rad xml_angle_rad offset_rad feedback_angle_deg xml_angle
 不接电机时可以先检查页面和下载流程：
 
 ```bash
-./xz1/build/xz1_motor_calibrator --mock --port 8080 \
+./hardware/build/motor_calibrator --mock --port 8080 \
   --output-dir tools/define_motor/output
 ```
 

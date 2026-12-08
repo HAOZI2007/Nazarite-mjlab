@@ -13,10 +13,10 @@
 #include <thread>
 
 int main() {
-  namespace calibration = nazarite::xz1::calibration;
-  namespace motor = nazarite::xz1::motor;
+  namespace calibration = nazarite::tools::motor_calibration;
+  namespace motor = nazarite::hardware::motor;
   const auto output_dir = std::filesystem::temp_directory_path() /
-      ("xz1_calibration_test_" + std::to_string(
+      ("motor_calibration_test_" + std::to_string(
           std::chrono::steady_clock::now().time_since_epoch().count()));
 
   try {
@@ -71,7 +71,7 @@ int main() {
         throw std::runtime_error("uncalibrated motor rows must export null");
       }
     }
-    if (count != motor::kXz1MotorCount) throw std::runtime_error("export needs all IDs");
+    if (count != motor::kMotorCount) throw std::runtime_error("export needs all IDs");
     if (!std::filesystem::exists(output_dir / generated.filename)) {
       throw std::runtime_error("generated file must be saved to output directory");
     }
@@ -120,11 +120,11 @@ int main() {
     }
 
     std::filesystem::remove_all(output_dir);
-    std::cout << "XZ1 calibration freeze tests passed\n";
+    std::cout << "Motor calibration freeze tests passed\n";
     return 0;
   } catch (const std::exception& error) {
     std::filesystem::remove_all(output_dir);
-    std::cerr << "XZ1 calibration freeze test failed: " << error.what() << '\n';
+    std::cerr << "Motor calibration freeze test failed: " << error.what() << '\n';
     return 1;
   }
 }

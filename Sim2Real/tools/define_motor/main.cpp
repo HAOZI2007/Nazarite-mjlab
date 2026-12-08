@@ -37,7 +37,7 @@ int main(int argc, char** argv) {
     bool mock = false;
     std::string output_dir = ".";
     std::string web_root = DEFINE_MOTOR_WEB_ROOT;
-    nazarite::xz1::motor::LegDevices devices{};
+    nazarite::hardware::motor::LegDevices devices{};
     int device_count = 0;
     for (int i = 1; i < argc; ++i) {
       const std::string arg = argv[i];
@@ -70,9 +70,9 @@ int main(int argc, char** argv) {
     }
     std::signal(SIGINT, handle_signal);
     std::signal(SIGTERM, handle_signal);
-    nazarite::xz1::calibration::MotorCalibrationService service(
+    nazarite::tools::motor_calibration::MotorCalibrationService service(
         devices, baud, mock, output_dir);
-    nazarite::xz1::calibration::HttpServer server(service, web_root, port,
+    nazarite::tools::motor_calibration::HttpServer server(service, web_root, port,
                                                    &stop_requested);
     return server.run();
   } catch (const std::exception& error) {

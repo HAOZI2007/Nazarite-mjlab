@@ -19,7 +19,9 @@ struct RobotState {
 };
 
 struct JointTargets {
+  std::array<float, 12> requested_position_rad{};
   std::array<float, 12> position_rad{};
+  std::array<bool, 12> range_limited{};
   std::array<float, 12> kp{};
   std::array<float, 12> kd{};
 };
@@ -43,6 +45,7 @@ class HimObservation {
   const std::array<float, 12>& action_offset() const noexcept;
   const std::array<float, 12>& action_scale() const noexcept;
   const std::array<float, 12>& default_joint_position() const noexcept;
+  // Convert actions and clamp position requests to the XML joint limits.
   JointTargets targets(const std::array<float, 12>& raw_action) const;
 
  private:

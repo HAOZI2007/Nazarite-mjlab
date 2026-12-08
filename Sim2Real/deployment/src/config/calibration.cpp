@@ -2,11 +2,15 @@
 
 #include <cmath>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 
 namespace nazarite::deployment {
 namespace {
+constexpr double kTwoPi = 6.28318530717958647692;
+constexpr double kBranchTolerance = 1e-4;
+
 double finite_number(const std::string& value) {
   std::size_t used = 0;
   const double parsed = std::stod(value, &used);
@@ -20,6 +24,7 @@ double finite_number(const std::string& value) {
 Calibration Calibration::identity_for_mock() {
   Calibration result;
   result.sign_.fill(1);
+  result.branch_resolved_.fill(true);
   return result;
 }
 
@@ -70,14 +75,74 @@ Calibration Calibration::load(const std::filesystem::path& path) {
   return result;
 }
 
+void Calibration::resolve_angle_branch(std::size_t i, float encoder, float lower, float upper) {
+  if (branch_resolved_.at(i)) return;
+  if (!std::isfinite(encoder) || !std::isfinite(lower) || !std::isfinite(upper) || lower >= upper) {
+    throw std::invalid_argument("invalid feedback or XML range while resolving angle branch for ID " +
+                                std::to_string(i));
+  }
+
+  const double calibrated = sign_.at(i) * static_cast<double>(encoder) + offset_.at(i);
+  const double first_value =
+      std::ceil((calibrated - (static_cast<double>(upper) + kBranchTolerance)) / kTwoPi);
+  const double last_value =
+      std::floor((calibrated - (static_cast<double>(lower) - kBranchTolerance)) / kTwoPi);
+  if (!std::isfinite(first_value) || !std::isfinite(last_value) ||
+      first_value < std::numeric_limits<int>::min() ||
+      last_value > std::numeric_limits<int>::max()) {
+    throw std::runtime_error("angle branch turn count out of range for ID " + std::to_string(i));
+  }
+  const auto first = static_cast<int>(first_value);
+  const auto last = static_cast<int>(last_value);
+  if (first < last) {
+    throw std::runtime_error(std::string("multiple 2pi-equivalent calibrated angles lie within XML range for ID ") +
+                             std::to_string(i) + " (calibrated=" + std::to_string(calibrated) +
+                             ", range=" + std::to_string(lower) + ".." + std::to_string(upper) + ")");
+  }
+  // No equivalent angle is in range: retain the nearest branch and let the
+  // monitor warn about the real excursion. Do not clamp the encoder reference.
+  int turns = first;
+  if (first > last) {
+    const double center_turns = (calibrated - (double(lower) + upper) / 2) / kTwoPi;
+    const double nearest = std::round(center_turns);
+    if (std::abs(std::abs(center_turns - nearest) - 0.5) < kBranchTolerance / kTwoPi) {
+      throw std::runtime_error("ambiguous nearest angle branch for ID " + std::to_string(i));
+    }
+    if (nearest < std::numeric_limits<int>::min() || nearest > std::numeric_limits<int>::max()) {
+      throw std::runtime_error("angle branch turn count out of range for ID " + std::to_string(i));
+    }
+    turns = static_cast<int>(nearest);
+  }
+  branch_turns_[i] = turns;
+  branch_resolved_[i] = true;
+}
+
+bool Calibration::angle_branch_resolved(std::size_t i) const {
+  return branch_resolved_.at(i);
+}
+
+int Calibration::angle_branch_turns(std::size_t i) const {
+  if (!branch_resolved_.at(i)) {
+    throw std::logic_error("angle branch has not been resolved for ID " + std::to_string(i));
+  }
+  return branch_turns_.at(i);
+}
+
 float Calibration::joint_position(std::size_t i, float encoder) const {
-  return sign_.at(i) * encoder + offset_.at(i);
+  if (!branch_resolved_.at(i)) {
+    throw std::logic_error("angle branch has not been resolved for ID " + std::to_string(i));
+  }
+  return sign_.at(i) * encoder + offset_.at(i) -
+         static_cast<float>(kTwoPi * branch_turns_.at(i));
 }
 float Calibration::joint_velocity(std::size_t i, float encoder_speed) const {
   return sign_.at(i) * encoder_speed;
 }
 float Calibration::encoder_target(std::size_t i, float joint) const {
-  return sign_.at(i) * (joint - offset_.at(i));
+  if (!branch_resolved_.at(i)) {
+    throw std::logic_error("angle branch has not been resolved for ID " + std::to_string(i));
+  }
+  return sign_.at(i) * (joint + static_cast<float>(kTwoPi * branch_turns_.at(i)) - offset_.at(i));
 }
 
 motor::MotorCommands motor_commands(const Output& output, const Calibration& calibration) {

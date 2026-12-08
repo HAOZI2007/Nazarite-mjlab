@@ -5,8 +5,8 @@ if(NOT TARGET sim2real_hardware)
   project(xz2_him_deployment LANGUAGES CXX)
   enable_testing()
   set(SIM2REAL_SKIP_DEPLOYMENT ON)
-  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../xz1"
-                   "${CMAKE_CURRENT_BINARY_DIR}/xz1_modules")
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../hardware"
+                   "${CMAKE_CURRENT_BINARY_DIR}/hardware_modules")
 endif()
 
 add_library(him_deployment_runtime
@@ -14,6 +14,8 @@ add_library(him_deployment_runtime
   src/config/config.cpp
   src/config/calibration.cpp
   src/control/controller.cpp
+  src/control/safety_monitor.cpp
+  src/control/torque_monitor.cpp
   src/io/robot_io.cpp
   src/io/operator_input.cpp
   src/runtime/telemetry.cpp)
@@ -58,6 +60,11 @@ add_executable(him_deployment_runtime_test tests/runtime_test.cpp)
 target_link_libraries(him_deployment_runtime_test PRIVATE him_deployment_runtime)
 target_compile_options(him_deployment_runtime_test PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME him_deployment_runtime_test COMMAND him_deployment_runtime_test)
+
+add_executable(him_exit_safety_test tests/exit_safety_test.cpp)
+target_link_libraries(him_exit_safety_test PRIVATE him_deployment_runtime)
+target_compile_options(him_exit_safety_test PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME him_exit_safety_test COMMAND him_exit_safety_test)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(TARGET xz2_him_deploy AND Python3_Interpreter_FOUND)

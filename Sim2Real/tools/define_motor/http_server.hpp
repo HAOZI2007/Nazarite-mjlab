@@ -5,7 +5,7 @@
 #include <csignal>
 #include <string>
 
-namespace nazarite::xz1::calibration {
+namespace nazarite::tools::motor_calibration {
 
 class HttpServer {
  public:
@@ -21,4 +21,4 @@ class HttpServer {
   volatile std::sig_atomic_t* stop_flag_{nullptr};
 };
 
-}  // namespace nazarite::xz1::calibration
+}  // namespace nazarite::tools::motor_calibration

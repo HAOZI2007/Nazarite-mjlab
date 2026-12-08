@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <limits>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -41,6 +42,7 @@ void vector(const std::string& text, std::array<float, N>& destination) {
 
 Config load_config(const std::filesystem::path& path) {
   Config c;
+  std::optional<float> legacy_tilt;
   std::ifstream file(path);
   if (!file) throw std::runtime_error("cannot open config: " + path.string());
   const auto parent = std::filesystem::absolute(path).parent_path();
@@ -48,7 +50,7 @@ Config load_config(const std::filesystem::path& path) {
     const std::filesystem::path value(text);
     return (value.is_absolute() ? value : parent / value).lexically_normal();
   };
-  c.model = resolve("../load_model/xz2_him.onnx");
+  c.model = resolve("../models/xz2_him.onnx");
   c.calibration = resolve("../calibration/motor_offsets.txt");
   c.log = resolve("../output/control.csv");
   using Setter = std::function<void(const std::string&)>;
@@ -77,6 +79,14 @@ Config load_config(const std::filesystem::path& path) {
   }
   setters["imu.device"] = [&](const auto& v) { c.imu_device = v; };
   setters["gamepad.device"] = [&](const auto& v) { c.gamepad = v; };
+  scalar("gamepad.button_stand", c.gamepad_buttons.stand);
+  scalar("gamepad.button_policy", c.gamepad_buttons.policy);
+  scalar("gamepad.button_stop", c.gamepad_buttons.stop);
+  scalar("gamepad.button_back", c.gamepad_buttons.back);
+  scalar("gamepad.button_down", c.gamepad_buttons.down);
+  scalar("gamepad.button_damping", c.gamepad_buttons.damping);
+  setters["motor.kp"] = [&](const auto& v) { vector(v, c.motor_kp); };
+  setters["motor.kd"] = [&](const auto& v) { vector(v, c.motor_kd); };
   setters["imu.sensor_to_body_wxyz"] = [&](const auto& v) { vector(v, c.sensor_to_body); };
   setters["command.max"] = [&](const auto& v) { vector(v, c.max_command); };
   setters["stand.target"] = [&](const auto& v) { vector(v, c.stand_target); };
@@ -103,15 +113,28 @@ Config load_config(const std::filesystem::path& path) {
   scalar("stand.speed_tolerance", c.settle_speed);
   scalar("policy.blend_seconds", c.blend_seconds);
   scalar("policy.max_initial_delta", c.handover_max_delta);
+  scalar("down.min_seconds", c.down_min_seconds);
+  scalar("down.max_speed", c.down_speed);
+  scalar("down.max_acceleration", c.down_acceleration);
+  scalar("damping.kd", c.damping_kd);
   scalar("safety.startup_timeout", c.startup_timeout);
   scalar("safety.feedback_max_age_ms", c.feedback_max_age_ms);
   scalar("safety.imu_max_age_ms", c.imu_max_age_ms);
   scalar("safety.max_cycle_gap_ms", c.max_cycle_gap_ms);
   scalar("safety.max_consecutive_overruns", c.max_consecutive_overruns);
-  scalar("safety.max_tilt_rad", c.max_tilt);
+  scalar("safety.tilt_window_samples", c.tilt_window_samples);
+  scalar("safety.tilt_trigger_samples", c.tilt_trigger_samples);
+  setters["safety.max_tilt_rad"] = [&](const auto& v) { legacy_tilt = static_cast<float>(number(v)); };
+  scalar("safety.max_roll_rad", c.max_roll);
+  scalar("safety.max_pitch_rad", c.max_pitch);
   scalar("safety.max_joint_speed", c.max_joint_speed);
   scalar("safety.max_target_speed", c.max_target_speed);
+  setters["safety.tracking_error_enabled"] = [&](const auto& v) {
+    if (v != "true" && v != "false") throw std::invalid_argument("expected true/false");
+    c.tracking_error_enabled = v == "true";
+  };
   scalar("safety.max_tracking_error", c.max_tracking_error);
+  scalar("safety.tracking_warn_seconds", c.tracking_warn_seconds);
   scalar("safety.joint_limit_slack", c.joint_limit_slack);
   scalar("safety.max_torque_nm", c.max_torque);
   scalar("safety.max_driver_temp_c", c.max_driver_temp);
@@ -135,19 +158,29 @@ Config load_config(const std::filesystem::path& path) {
     try { setters.at(key)(value); }
     catch (const std::exception& e) { throw std::invalid_argument(key + ": " + e.what()); }
   }
+  if (legacy_tilt) {
+    if (!std::isfinite(*legacy_tilt) || *legacy_tilt <= 0 || *legacy_tilt > 1.5F) {
+      throw std::invalid_argument("invalid legacy safety.max_tilt_rad");
+    }
+    if (!seen.count("safety.max_roll_rad")) c.max_roll = *legacy_tilt;
+    if (!seen.count("safety.max_pitch_rad")) c.max_pitch = *legacy_tilt;
+  }
   validate_config(c);
   return c;
 }
 
 void validate_config(const Config& c) {
+  c.gamepad_buttons.validate();
   const auto positive = [](double value) { return std::isfinite(value) && value > 0; };
   for (double value : {c.stand_min_seconds, double(c.stand_speed), double(c.stand_acceleration),
        c.gain_seconds, double(c.kp_scale), double(c.kd_scale), c.settle_seconds,
        c.settle_timeout, double(c.settle_position), double(c.settle_speed),
        c.blend_seconds, double(c.handover_max_delta), c.startup_timeout,
-       double(c.max_tilt), double(c.max_joint_speed), double(c.max_target_speed),
+       double(c.max_roll), double(c.max_pitch), double(c.max_joint_speed), double(c.max_target_speed),
        double(c.max_tracking_error), double(c.max_torque), double(c.max_driver_temp),
-       double(c.max_winding_temp), double(c.gyro_scale), double(c.command_slew)}) {
+       double(c.max_winding_temp), double(c.gyro_scale), double(c.command_slew),
+       c.down_min_seconds, double(c.down_speed), double(c.down_acceleration),
+       double(c.damping_kd), c.tracking_warn_seconds}) {
     if (!positive(value)) throw std::invalid_argument("config limits/times must be finite and positive");
   }
   if (c.motor_baud != 6000000 && c.motor_baud != 4000000) {
@@ -158,9 +191,11 @@ void validate_config(const Config& c) {
       c.imu_max_age_ms < 10 || c.imu_max_age_ms > 100 ||
       c.max_cycle_gap_ms < 20 || c.max_cycle_gap_ms > 100 ||
       c.max_consecutive_overruns < 1 || c.max_consecutive_overruns > 10 ||
-      c.kp_scale > 1 || c.kd_scale > 1 || c.initial_gain_scale <= 0 ||
+      c.tilt_window_samples < 1 || c.tilt_window_samples > 100 ||
+      c.tilt_trigger_samples < 1 || c.tilt_trigger_samples > c.tilt_window_samples ||
+      c.initial_gain_scale <= 0 ||
       c.initial_gain_scale > 1 || !std::isfinite(c.initial_gain_scale) ||
-      c.max_tilt > 1.5F || c.joint_limit_slack < 0 || c.joint_limit_slack > 0.2F ||
+      c.max_roll > 1.5F || c.max_pitch > 1.5F || c.joint_limit_slack < 0 || c.joint_limit_slack > 0.2F ||
       !std::isfinite(c.joint_limit_slack)) {
     throw std::invalid_argument("config value exceeds supported range; see README");
   }
@@ -182,6 +217,12 @@ void validate_config(const Config& c) {
     throw std::invalid_argument("IMU/gamepad path invalid or shared with motor port");
   }
   for (std::size_t i = 0; i < 12; ++i) {
+    const float kp = c.motor_kp[i] * c.kp_scale;
+    const float kd = c.motor_kd[i] * c.kd_scale;
+    if (!positive(kp) || !positive(kd)) throw std::invalid_argument("motor gains must be positive and finite");
+    // Validate the final gains against the actual IM6014 wire format before IO.
+    (void)motor::position_command(static_cast<std::uint8_t>(i), 0, kp, kd);
+    (void)motor::velocity_command(static_cast<std::uint8_t>(i), 0, c.damping_kd);
     if (!std::isfinite(c.stand_target[i]) || c.stand_target[i] < c.joint_lower[i] ||
         c.stand_target[i] > c.joint_upper[i] ||
         !std::isfinite(c.stand_expected[i]) || c.stand_expected[i] < c.joint_lower[i] ||

@@ -19,7 +19,7 @@
 #include <unistd.h>
 #include <vector>
 
-namespace nazarite::xz1::calibration {
+namespace nazarite::tools::motor_calibration {
 namespace {
 constexpr std::size_t kMaxRequest = 128 * 1024;
 
@@ -68,7 +68,7 @@ double parse_finite_number(const std::string& text) {
 std::size_t parse_motor_id(const std::string& text) {
   std::size_t used = 0;
   const auto value = std::stoul(text, &used);
-  if (used != text.size() || value >= motor::kXz1MotorCount) {
+  if (used != text.size() || value >= motor::kMotorCount) {
     throw std::invalid_argument("motor ID outside 0-11");
   }
   return static_cast<std::size_t>(value);
@@ -289,4 +289,4 @@ int HttpServer::run() {
   return 0;
 }
 
-}  // namespace nazarite::xz1::calibration
+}  // namespace nazarite::tools::motor_calibration

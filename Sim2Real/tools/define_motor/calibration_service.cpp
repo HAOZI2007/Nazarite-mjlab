@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <thread>
 
-namespace nazarite::xz1::calibration {
+namespace nazarite::tools::motor_calibration {
 namespace {
 constexpr double kPi = 3.14159265358979323846;
 
@@ -41,12 +41,12 @@ MotorCalibrationService::MotorCalibrationService(
   std::filesystem::create_directories(output_dir_);
   mock_started_ = std::chrono::steady_clock::now();
   if (!mock_) {
-    for (std::size_t leg = 0; leg < motor::kXz1LegCount; ++leg) {
+    for (std::size_t leg = 0; leg < motor::kLegCount; ++leg) {
       if (devices[leg].empty()) continue;
       connections_[leg] = std::make_unique<motor::Connection>(
           devices[leg], baud, static_cast<std::uint8_t>(leg * motor::kMotorsPerLeg), 20);
     }
-    for (std::size_t leg = 0; leg < motor::kXz1LegCount; ++leg) {
+    for (std::size_t leg = 0; leg < motor::kLegCount; ++leg) {
       if (connections_[leg]) workers_[leg] = std::thread(&MotorCalibrationService::poll_leg, this, leg);
     }
   }
@@ -85,9 +85,9 @@ void MotorCalibrationService::poll_leg(std::size_t leg) noexcept {
   }
 }
 
-std::array<MotorView, motor::kXz1MotorCount>
+std::array<MotorView, motor::kMotorCount>
 MotorCalibrationService::snapshot() const {
-  std::array<MotorView, motor::kXz1MotorCount> result{};
+  std::array<MotorView, motor::kMotorCount> result{};
   if (mock_) {
     const double seconds = std::chrono::duration<double>(
         std::chrono::steady_clock::now() - mock_started_).count();
@@ -128,7 +128,7 @@ MotorCalibrationService::snapshot() const {
 }
 
 void MotorCalibrationService::set_frozen(std::size_t motor_id, bool frozen) {
-  if (motor_id >= motor::kXz1MotorCount) {
+  if (motor_id >= motor::kMotorCount) {
     throw std::out_of_range("motor ID outside 0-11");
   }
   if (!frozen) {
@@ -184,7 +184,7 @@ GeneratedCalibration MotorCalibrationService::generate(
   if (!any_angle) throw std::invalid_argument("enter at least one XML angle to calibrate");
 
   std::ostringstream content;
-  content << "# XZ1 IM6014 motor calibration\n"
+  content << "# IM6014 motor calibration\n"
           << "# format_version: 2\n"
           << "# offset convention: xml_angle_rad = sign * feedback_angle_rad + offset_rad\n"
           << "# motor target: feedback_target_rad = sign * (xml_target_rad - offset_rad)\n"
@@ -222,4 +222,4 @@ GeneratedCalibration MotorCalibrationService::generate(
   return result;
 }
 
-}  // namespace nazarite::xz1::calibration
+}  // namespace nazarite::tools::motor_calibration
