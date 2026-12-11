@@ -121,21 +121,24 @@ XZ2_HIM_BASE_CONTACT_LOAD_STEPS = max(
 XZ2_HIM_OBS_DELAY_MAX_LAG = 2
 XZ2_HIM_OBS_DELAY_HOLD_PROB = 0.3
 XZ2_HIM_OBS_DELAY_UPDATE_PERIOD = 10
-# XZ2-specific inverse-static PD compensation at the calibrated stance.
-# The same motors require different holding torques for XZ2's own kinematics.
+# XZ2-specific inverse-static PD compensation calibrated by iterating the
+# position-servo fixed point at the 50% rear-bias stance in the HIM physics
+# scene. These offsets hold the configured joint pose while the trunk settles
+# level at 0.306 m; they also account for the small hip torques needed to keep
+# the feet from splaying under the asymmetric leg geometry.
 XZ2_HIM_STANCE_PRECOMPENSATION = {
-    "FL_hip_joint": -0.066957437578,
-    "FL_thigh_joint": 0.050751789357,
-    "FR_hip_joint": 0.060081162942,
-    "FR_thigh_joint": 0.045471521754,
-    "RR_hip_joint": 0.098187854623,
-    "RR_thigh_joint": 0.063904722456,
-    "RL_hip_joint": -0.105409922940,
-    "RL_thigh_joint": 0.064866150910,
-    "FL_shank_joint": 0.177729478329,
-    "FR_shank_joint": 0.162563713976,
-    "RR_shank_joint": 0.241356323208,
-    "RL_shank_joint": 0.253975517037,
+    "FL_hip_joint": -0.087352,
+    "FL_thigh_joint": 0.005355,
+    "FR_hip_joint": 0.079653,
+    "FR_thigh_joint": 0.002688,
+    "RR_hip_joint": 0.078949,
+    "RR_thigh_joint": 0.006271,
+    "RL_hip_joint": -0.085212,
+    "RL_thigh_joint": 0.003527,
+    "FL_shank_joint": 0.188226,
+    "FR_shank_joint": 0.172617,
+    "RR_shank_joint": 0.175870,
+    "RL_shank_joint": 0.185149,
 }
 XZ2_HIM_JOINT_NAMES = tuple(
     f"{leg}_{part}_joint"
@@ -760,7 +763,7 @@ def _build_xz2_env(
         ),
         "narrow_support_edge": RewardTermCfg(
             func=him_course.narrow_support_edge_cost,
-            weight=XZ2_HIM_SUPPORT_EDGE_WEIGHT,
+            weight=0.0,
             params={
                 "sensor_name": "feet_ground_contact",
                 "asset_cfg": SceneEntityCfg(
@@ -910,7 +913,7 @@ def _build_xz2_env(
         ),
         "hip_mirror_symmetry": RewardTermCfg(
             func=custom_rewards.hip_mirror_symmetry,
-            weight=-0.2,
+            weight=0.0,
             params={"asset_cfg": SceneEntityCfg("robot")},
         ),
     }

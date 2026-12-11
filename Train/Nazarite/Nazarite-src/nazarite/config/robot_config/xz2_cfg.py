@@ -57,9 +57,9 @@ XZ2_FOOT_SITES = ("FL", "FR", "RR", "RL")
 
 # Output-side actuator limit used by the Go2-style position actuator.
 XZ2_MOTOR_TORQUE_LIMIT = 31.7
-XZ2_HIP_THIGH_STIFFNESS = 32.0
+XZ2_HIP_THIGH_STIFFNESS = 32.5
 XZ2_HIP_THIGH_DAMPING = 1.9
-XZ2_SHANK_STIFFNESS = 35.0
+XZ2_SHANK_STIFFNESS = 35.5
 XZ2_SHANK_DAMPING = 1.8
 
 
@@ -109,25 +109,41 @@ XZ2_ACTION_SCALE = {
     r".*_shank_joint": 0.25,
 }
 
+# Preserve the stance used before the 50% rear-bias pose update.
+XZ2_INIT_JOINT_POS_BACKUP_2026_12_08 = {
+    "FL_hip_joint": 0.000000000000,
+    "FL_thigh_joint": 0.830000000000,
+    "FR_hip_joint": 0.000000000000,
+    "FR_thigh_joint": 0.830000000000,
+    "RR_hip_joint": 0.000000000000,
+    "RR_thigh_joint": 0.830000000000,
+    "RL_hip_joint": 0.000000000000,
+    "RL_thigh_joint": 0.830000000000,
+    "FL_shank_joint": -1.870267263455,
+    "FR_shank_joint": -1.860488595511,
+    "RR_shank_joint": -1.870598527538,
+    "RL_shank_joint": -1.863542117261,
+}
+
 XZ2_INIT_STATE = EntityCfg.InitialStateCfg(
-    pos=(0.0, 0.0, 0.30),
+    pos=(0.0, 0.0, 0.306),
     rot=(1.0, 0.0, 0.0, 0.0),
     lin_vel=(0.0, 0.0, 0.0),
     ang_vel=(0.0, 0.0, 0.0),
-    # Coplanar feet for the XZ2 model at a 0.30 m hip-center height.
+    # Keep the feet clear of the floor with the 50% rear-bias joint stance.
     joint_pos={
         "FL_hip_joint": 0.000000000000,
-        "FL_thigh_joint": 0.830000000000,
+        "FL_thigh_joint": 0.977980000000,
         "FR_hip_joint": 0.000000000000,
-        "FR_thigh_joint": 0.830000000000,
+        "FR_thigh_joint": 0.977980000000,
         "RR_hip_joint": 0.000000000000,
-        "RR_thigh_joint": 0.830000000000,
+        "RR_thigh_joint": 0.977980000000,
         "RL_hip_joint": 0.000000000000,
-        "RL_thigh_joint": 0.830000000000,
-        "FL_shank_joint": -1.870267263455,
-        "FR_shank_joint": -1.860488595511,
-        "RR_shank_joint": -1.870598527538,
-        "RL_shank_joint": -1.863542117261,
+        "RL_thigh_joint": 0.977980000000,
+        "FL_shank_joint": -1.849010000000,
+        "FR_shank_joint": -1.836710000000,
+        "RR_shank_joint": -1.849410000000,
+        "RL_shank_joint": -1.840960000000,
     },
     joint_vel={r".*": 0.0},
 )

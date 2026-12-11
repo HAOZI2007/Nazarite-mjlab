@@ -143,7 +143,7 @@ def test_native_asset_axes_foot_sites_and_loaded_stance():
         data.ctrl[i] = xz2.XZ2_HIM_STANCE_TARGET[name]
     for _ in range(1000):
         mujoco.mj_step(model, data)
-    assert data.qpos[2] == pytest.approx(0.3, abs=0.003)
+    assert data.qpos[2] == pytest.approx(0.306, abs=0.003)
     np.testing.assert_allclose(data.qpos[3:7], [1, 0, 0, 0], atol=0.003)
     assert np.linalg.norm(data.qvel) < 0.01
     assert not data.warning.number.any()
