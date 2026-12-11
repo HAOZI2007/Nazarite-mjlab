@@ -1,0 +1,188 @@
+<mujoco model="xz2">
+  <compiler angle="radian" meshdir="meshes/" inertiafromgeom="auto" inertiagrouprange="3 3" />
+  <option gravity="0 0 -9.81" />
+  <default>
+    <default class="xz2_collision">
+      <geom friction="0.4" margin="0" condim="1" group="3" contype="1" conaffinity="1" rgba="0.3 0.7 0.4 0.45" />
+      <default class="xz2_foot">
+        <geom priority="1" condim="6" friction="0.4 0.02 0.01" />
+      </default>
+    </default>
+  </default>
+  <asset>
+    <mesh name="visual_base_link" file="visual_base_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="visual_FL_hip_link" file="visual_FL_hip_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="visual_FL_thigh_link" file="visual_FL_thigh_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="visual_FL_shank_link" file="visual_FL_shank_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="visual_FL_foot_link" file="visual_FL_foot_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="visual_FR_hip_link" file="visual_FR_hip_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="visual_FR_thigh_link" file="visual_FR_thigh_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="visual_FR_shank_link" file="visual_FR_shank_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="visual_FR_foot_link" file="visual_FR_foot_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="visual_RR_hip_link" file="visual_RR_hip_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="visual_RR_thigh_link" file="visual_RR_thigh_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="visual_RR_shank_link" file="visual_RR_shank_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="visual_RR_foot_link" file="visual_RR_foot_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="visual_RL_hip_link" file="visual_RL_hip_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="visual_RL_thigh_link" file="visual_RL_thigh_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="visual_RL_shank_link" file="visual_RL_shank_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="visual_RL_foot_link" file="visual_RL_foot_link.stl" scale="0.001 0.001 0.001" />
+    <mesh name="visual_mid360" file="visual_mid360.stl" scale="0.001 0.001 0.001" />
+    <mesh name="visual_imu_site" file="visual_imu_site.stl" scale="0.001 0.001 0.001" />
+    <material name="base_link_mat" rgba="0.5019607843137255 0.5019607843137255 0.5019607843137255 1" specular="0" />
+    <material name="FL_hip_link_mat" rgba="0.5019607843137255 0.5019607843137255 0.5019607843137255 1" specular="0" />
+    <material name="FL_thigh_link_mat" rgba="0.5019607843137255 0.5019607843137255 0.5019607843137255 1" specular="0" />
+    <material name="FL_shank_link_mat" rgba="0.5019607843137255 0.5019607843137255 0.5019607843137255 1" specular="0" />
+    <material name="FL_foot_link_mat" rgba="0.5019607843137255 0.5019607843137255 0.5019607843137255 1" specular="0" />
+    <material name="FR_hip_link_mat" rgba="0.5019607843137255 0.5019607843137255 0.5019607843137255 1" specular="0" />
+    <material name="FR_thigh_link_mat" rgba="0.5019607843137255 0.5019607843137255 0.5019607843137255 1" specular="0" />
+    <material name="FR_shank_link_mat" rgba="0.5019607843137255 0.5019607843137255 0.5019607843137255 1" specular="0" />
+    <material name="FR_foot_link_mat" rgba="0.5019607843137255 0.5019607843137255 0.5019607843137255 1" specular="0" />
+    <material name="RR_hip_link_mat" rgba="0.5019607843137255 0.5019607843137255 0.5019607843137255 1" specular="0" />
+    <material name="RR_thigh_link_mat" rgba="0.5019607843137255 0.5019607843137255 0.5019607843137255 1" specular="0" />
+    <material name="RR_shank_link_mat" rgba="0.5019607843137255 0.5019607843137255 0.5019607843137255 1" specular="0" />
+    <material name="RR_foot_link_mat" rgba="0.5019607843137255 0.5019607843137255 0.5019607843137255 1" specular="0" />
+    <material name="RL_hip_link_mat" rgba="0.5019607843137255 0.5019607843137255 0.5019607843137255 1" specular="0" />
+    <material name="RL_thigh_link_mat" rgba="0.5019607843137255 0.5019607843137255 0.5019607843137255 1" specular="0" />
+    <material name="RL_shank_link_mat" rgba="0.5019607843137255 0.5019607843137255 0.5019607843137255 1" specular="0" />
+    <material name="RL_foot_link_mat" rgba="0.5019607843137255 0.5019607843137255 0.5019607843137255 1" specular="0" />
+    <material name="mid360_mat" rgba="0.5019607843137255 0.5019607843137255 0.5019607843137255 1" specular="0" />
+    <material name="imu_site_mat" rgba="0.5019607843137255 0.5019607843137255 0.5019607843137255 1" specular="0" />
+  </asset>
+  <worldbody>
+    <body name="base_link" pos="0.03714067 -0.021149995 0.16216372">
+      <freejoint name="joint_0" />
+      <inertial pos="0.002108102000000001 0.0113978444 -0.0002366900000000116" mass="7.5" fullinertia="0.05643745 0.10420548 0.12713934 0.0035656631 0.000077713251 0.0012642244" />
+      <site name="imu" type="sphere" pos="0 0 0" size="0.01" group="5" />
+      <geom pos="-0.03714067 0.021149995 -0.16216372" group="1" contype="0" conaffinity="0" mass="0" material="base_link_mat" type="mesh" mesh="visual_base_link" />
+      <geom name="base_link_collision" class="xz2_collision" type="box" pos="-6.853027333109107e-09 -2.711181629894144e-09 -0.001905812132568407" size="0.06309417343139651 0.1254999961853027 0.1687999954223633" quat="0.7071067811865475 0 -0.7071067811865475 0" />
+      <body name="FL_hip_link" pos="0.1673 0.075 0">
+        <joint name="FL_hip_joint" type="hinge" axis="0.9999999999999993 2.679489580215133e-8 2.679489646828515e-8" limited="true" range="-0.5235987755982988 1.0471975511965976" damping="0" frictionloss="0" />
+        <inertial pos="0.06394165935948556 -0.01310365327831536 -0.0003125408078009932" mass="0.79738" fullinertia="0.0005405714167902832 0.0008242987835728278 0.0007641724196368892 0.00005849439757911024 0.000001399779895048469 -0.000008175527484061703" />
+        <geom pos="0 0 0" quat="0.500000020096173 -0.49999999330127476 0.49999999330127687 -0.49999999330127476" group="1" contype="0" conaffinity="0" mass="0" material="FL_hip_link_mat" type="mesh" mesh="visual_FL_hip_link" />
+        <geom name="FL_hip_link_collision" class="xz2_collision" type="cylinder" pos="0.0684272296326464 -0.01989340914031252 -3.01639322323516e-06" size="0.03400002253913783 0.03000000206763223" quat="0.4999999949064277 -0.5000000050935723 -0.5000000047355723 -0.4999999952644278" />
+        <body name="FL_thigh_link" pos="0.06949999973794588 0.009780001862245253 2.124299427294085e-9">
+          <joint name="FL_thigh_joint" type="hinge" axis="0 0.9999999999999987 5.345268026725041e-8" limited="true" range="-1.5707963267948966 1.5707963267948966" damping="0" frictionloss="0" />
+          <inertial pos="-0.005686019820375161 0.05551731375924992 -0.03282807417719478" mass="1.21574" fullinertia="0.005615578699951995 0.005442464801363159 0.001619628553116435 0.00010139948095483437 -0.00048660775489572857 0.000879995848019367" />
+          <geom pos="0 0 0" quat="0.5000000144279868 -0.4999999855720128 -0.49999998557201225 -0.5000000144279874" group="1" contype="0" conaffinity="0" mass="0" material="FL_thigh_link_mat" type="mesh" mesh="visual_FL_thigh_link" />
+          <geom name="FL_thigh_link_collision" class="xz2_collision" type="box" pos="-0.003902 0.07690732173811388 -0.060961" size="0.01700000381469795 0.03 0.11750000633852" quat="0.705474682 -0.048015125 0.048015212 -0.705474706" />
+          <body name="FL_shank_link" pos="0 0.06102001125385734 -0.2099999967299504">
+            <joint name="FL_shank_joint" type="hinge" axis="0 0.9999999999999987 5.345268026725041e-8" limited="true" range="-2.722713633111154 -0.6894050545377601" damping="0" frictionloss="0" />
+            <inertial pos="0.00797013349563304 0.01549999719126665 -0.07821015995579955" mass="0.14788" fullinertia="0.0007147512564836065 0.0007332721299999982 0.00002849947851639551 -3.516394393798612e-12 0.00006561686438804435 3.767198717269e-11" />
+            <geom pos="0 0 0" quat="0.5000000144279868 -0.4999999855720128 -0.49999998557201225 -0.5000000144279874" group="1" contype="0" conaffinity="0" mass="0" material="FL_shank_link_mat" type="mesh" mesh="visual_FL_shank_link" />
+            <geom name="FL_shank_link_collision" class="xz2_collision" type="cylinder" pos="0.007364740824040201 0.01549999411719544 -0.1066048176246442" size="0.013 0.11" quat="0.9997531367626529 1.278586865795416e-08 -0.02221858531131363 2.84154060747347e-10" />
+            <body name="FL_foot_link" pos="-0.2203450066711131 -0.01625932334222529 -0.1242358667754554">
+              <inertial pos="0.206295656374255 0.03176869123383697 -0.1030609680934202" mass="0.068" fullinertia="0.00002093551679379143 0.00002966859400099231 0.00001873931920521628 -1.150029102007047e-8 -0.000007411931682802429 -7.015863865501719e-9" />
+              <site name="FL" type="sphere" pos="0.2010102547221662 0.03178561267481859 -0.1091663100155661" size="0.01" group="5" />
+              <geom pos="0 0 0" quat="0.9999999999999994 1.339745073030514e-8 -2.6794895222962622e-8 -1.339745073030514e-8" group="1" contype="0" conaffinity="0" mass="0" material="FL_foot_link_mat" type="mesh" mesh="visual_FL_foot_link" />
+              <geom name="FL_foot_link_collision" class="xz2_foot" type="sphere" pos="0.2010102547221662 0.03178561267481859 -0.1091663100155661" size="0.02400000032058999" />
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="FR_hip_link" pos="0.1673 -0.075 0">
+        <joint name="FR_hip_joint" type="hinge" axis="0.9999999999999993 2.679489580215133e-8 2.679489646828515e-8" limited="true" range="-1.0471975511965976 0.5235987755982988" damping="0" frictionloss="0" />
+        <inertial pos="0.06400771364016854 0.01311599070669017 0.0003131158065216842" mass="0.79738" fullinertia="0.0005408327531748001 0.0008213802573377085 0.0007610873694874917 -0.00005787366926098714 -0.000001368962932845759 -0.00000819458297185803" />
+        <geom pos="0 0 0" quat="0.500000020096173 -0.49999999330127476 0.49999999330127687 -0.49999999330127476" group="1" contype="0" conaffinity="0" mass="0" material="FR_hip_link_mat" type="mesh" mesh="visual_FR_hip_link" />
+        <geom name="FR_hip_link_collision" class="xz2_collision" type="cylinder" pos="0.06806761109644201 0.01948015248046495 5.212750421170719e-06" size="0.03400001777252219 0.03000000190734866" quat="0.4999999980159939 -0.5000000019840061 -0.5000000019840062 -0.4999999980159938" />
+        <body name="FR_thigh_link" pos="0.06950000026205405 -0.009779998137754735 1.60019118179755e-9">
+          <joint name="FR_thigh_joint" type="hinge" axis="0 0.9999999999999987 5.345268026725041e-8" limited="true" range="-1.5707963267948966 1.5707963267948966" damping="0" frictionloss="0" />
+          <inertial pos="-0.005747989621449798 -0.05558003124289936 -0.03278797113253945" mass="1.21574" fullinertia="0.005624559611556823 0.005446135745123499 0.0016134466688251855 -0.00009794631147279427 -0.00048574728747145633 -0.0008770164854462582" />
+          <geom pos="0 0 0" quat="0.5000000144279868 -0.4999999855720128 -0.49999998557201225 -0.5000000144279874" group="1" contype="0" conaffinity="0" mass="0" material="FR_thigh_link_mat" type="mesh" mesh="visual_FR_thigh_link" />
+          <geom name="FR_thigh_link_collision" class="xz2_collision" type="box" pos="-0.008693 -0.07522365108691197 -0.076946" size="0.017 0.03 0.1175000019073487" quat="0.706433763 -0.030843537 0.030843555 -0.706433783" />
+          <body name="FR_shank_link" pos="-0.0008567617873356102 -0.0830199887146697 -0.2105872944719816">
+            <joint name="FR_shank_joint" type="hinge" axis="0 0.9999999999999987 5.345268026725041e-8" limited="true" range="-2.722713633111154 -0.6894050545377601" damping="0" frictionloss="0" />
+            <inertial pos="0.008826895279896564 0.006500006059793692 -0.07762286641515041" mass="0.14788" fullinertia="0.0007147512564836065 0.0007332721299999982 0.00002849947851639551 -3.516394393798612e-12 0.00006561686438804435 3.767198717269e-11" />
+            <geom pos="0 0 0" quat="0.5000000144279868 -0.4999999855720128 -0.49999998557201225 -0.5000000144279874" group="1" contype="0" conaffinity="0" mass="0" material="FR_shank_link_mat" type="mesh" mesh="visual_FR_shank_link" />
+            <geom name="FR_shank_link_collision" class="xz2_collision" type="cylinder" pos="0.00863872 0.00649994 -0.10555872" size="0.013 0.11" quat="0.999753137 1.3e-08 -0.022218585 0" />
+            <body name="FR_foot_link" pos="-0.2194882466868499 0.297340676626301 -0.1236485499467382">
+              <inertial pos="0.2062956477302202 -0.2908313027661629 -0.1030609767374555" mass="0.068" fullinertia="0.0000209355167937913 0.00002966859400099259 0.00001873931920521614 -1.150288701993554e-8 -0.000007411931682802566 -7.018381865640837e-9" />
+              <site name="FR" type="sphere" pos="0.2014274741162176 -0.2908144423796101 -0.1087075324237807" size="0.01" group="5" />
+              <geom pos="0 0 0" quat="0.9999999999999994 1.339745073030514e-8 -2.6794895222962622e-8 -1.339745073030514e-8" group="1" contype="0" conaffinity="0" mass="0" material="FR_foot_link_mat" type="mesh" mesh="visual_FR_foot_link" />
+              <geom name="FR_foot_link_collision" class="xz2_foot" type="sphere" pos="0.2014274741162176 -0.2908144423796101 -0.1087075324237807" size="0.02399999998779707" />
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="RR_hip_link" pos="-0.1673 -0.075 0">
+        <joint name="RR_hip_joint" type="hinge" axis="0.9999999999999993 2.679489580215133e-8 2.679489646828515e-8" limited="true" range="-1.0471975511965976 0.5235987755982988" damping="0" frictionloss="0" />
+        <inertial pos="-0.06394189234273776 0.01310350429505295 -0.000312347832209242" mass="0.79738" fullinertia="0.0005405418069407483 0.0008242621726976534 0.0007641467403615985 0.00005850509221694322 -0.000001418635742644038 0.00000816615784041283" />
+        <geom pos="0 0 0" quat="0.500000020096173 -0.49999999330127476 0.49999999330127687 -0.49999999330127476" group="1" contype="0" conaffinity="0" mass="0" material="RR_hip_link_mat" type="mesh" mesh="visual_RR_hip_link" />
+        <geom name="RR_hip_link_collision" class="xz2_collision" type="cylinder" pos="-0.07033014447450371 0.01948678620461152 8.968021580945767e-06" size="0.03400001274020585 0.03000000448882311" quat="0.5000000232021909 -0.4999999767978078 -0.4999999774485799 -0.5000000225514191" />
+        <body name="RR_thigh_link" pos="-0.06949999973794588 -0.009780001862245253 -2.124299427294085e-9">
+          <joint name="RR_thigh_joint" type="hinge" axis="0 0.9999999999999987 5.345268026725041e-8" limited="true" range="-1.5707963267948966 2.6179938779914944" damping="0" frictionloss="0" />
+          <inertial pos="-0.004629745817433967 -0.0555800342348677 -0.03293784410257639" mass="1.21574" fullinertia="0.005604155589818986 0.0054482762418280335 0.001635991072696574 -0.00016985975764198126 -0.0005278243311117819 -0.000880576975573817" />
+          <geom pos="0 0 0" quat="0.5000000144279868 -0.4999999855720128 -0.49999998557201225 -0.5000000144279874" group="1" contype="0" conaffinity="0" mass="0" material="RR_thigh_link_mat" type="mesh" mesh="visual_RR_thigh_link" />
+          <geom name="RR_thigh_link_collision" class="xz2_collision" type="box" pos="-0.009944 -0.07564925439964457 -0.067153" size="0.01700000762939454 0.03 0.1175" quat="0.706433763 -0.030843537 0.030843555 -0.706433783" />
+          <body name="RR_shank_link" pos="0 -0.08901998874614246 -0.2100000047705635">
+            <joint name="RR_shank_joint" type="hinge" axis="0 0.9999999999999987 5.345268026725041e-8" limited="true" range="-2.722713633111154 -0.6894050545377601" damping="0" frictionloss="0" />
+            <inertial pos="0.007970132995633043 0.01250000619126665 -0.07821016011656848" mass="0.14788" fullinertia="0.0007147513664836066 0.0007332722399999982 0.00002849947351639535 -3.516394233029372e-12 0.00006561686138804744 3.767199332051668e-11" />
+            <geom pos="0 0 0" quat="0.5000000144279868 -0.4999999855720128 -0.49999998557201225 -0.5000000144279874" group="1" contype="0" conaffinity="0" mass="0" material="RR_shank_link_mat" type="mesh" mesh="visual_RR_shank_link" />
+            <geom name="RR_shank_link_collision" class="xz2_collision" type="cylinder" pos="0.00732003 0.0125 -0.106654" size="0.013 0.11" quat="0.999753137 1.3e-08 -0.022218585 0" />
+            <body name="RR_foot_link" pos="0.2532549933288871 0.303340676657775 -0.1242358569580939">
+              <inertial pos="-0.2673043522697791 -0.2908312900760972 -0.1030610021175801" mass="0.068" fullinertia="0.00002093551779379143 0.00002966859700099258 0.00001873932220521602 -1.150270601984943e-8 -0.000007411932882802669 -7.018388665598984e-9" />
+              <site name="RR" type="sphere" pos="-0.2726344576790786 -0.2908143839677998 -0.1092154990556924" size="0.01" group="5" />
+              <geom pos="0 0 0" quat="0.9999999999999994 1.339745073030514e-8 -2.6794895222962622e-8 -1.339745073030514e-8" group="1" contype="0" conaffinity="0" mass="0" material="RR_foot_link_mat" type="mesh" mesh="visual_RR_foot_link" />
+              <geom name="RR_foot_link_collision" class="xz2_foot" type="sphere" pos="-0.2726344576790786 -0.2908143839677998 -0.1092154990556924" size="0.02400000070794046" />
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="RL_hip_link" pos="-0.1673 0.075 0">
+        <joint name="RL_hip_joint" type="hinge" axis="0.9999999999999993 2.679489580215133e-8 2.679489646828515e-8" limited="true" range="-0.5235987755982988 1.0471975511965976" damping="0" frictionloss="0" />
+        <inertial pos="-0.06394165065725782 -0.01310365772167884 0.000312332285578928" mass="0.79738" fullinertia="0.0005405773030587632 0.0008243063264271075 0.0007641740905141296 -0.00005849445185955444 0.000001417098122300765 0.000008176690181855773" />
+        <geom pos="0 0 0" quat="0.500000020096173 -0.49999999330127476 0.49999999330127687 -0.49999999330127476" group="1" contype="0" conaffinity="0" mass="0" material="RL_hip_link_mat" type="mesh" mesh="visual_RL_hip_link" />
+        <geom name="RL_hip_link_collision" class="xz2_collision" type="cylinder" pos="-0.07108626755205019 -0.01960628206682983 -1.376301483293707e-05" size="0.03400001376704559 0.02999999981639285" quat="0.5000000025519257 -0.4999999974480743 -0.4999999973771121 -0.5000000026228878" />
+        <body name="RL_thigh_link" pos="-0.06950000026205405 0.009779998137754735 -1.60019118179755e-9">
+          <joint name="RL_thigh_joint" type="hinge" axis="0 0.9999999999999987 5.345268026725041e-8" limited="true" range="-1.5707963267948966 2.6179938779914944" damping="0" frictionloss="0" />
+          <inertial pos="-0.004541473520371865 0.05551731575925651 -0.03282819714652668" mass="1.21574" fullinertia="0.005615570963472129 0.00545668883645204 0.0016338602108749033 0.0001639832598095535 -0.0005322828000843199 0.0008799840933544253" />
+          <geom pos="0 0 0" quat="0.5000000144279868 -0.4999999855720128 -0.49999998557201225 -0.5000000144279874" group="1" contype="0" conaffinity="0" mass="0" material="RL_thigh_link_mat" type="mesh" mesh="visual_RL_thigh_link" />
+          <geom name="RL_thigh_link_collision" class="xz2_collision" type="box" pos="0.002493 0.07583484261519227 -0.076947" size="0.01699999618530275 0.03 0.1174999980926514" quat="-0.030843537 -0.706433763 0.706433783 0.030843555" />
+          <body name="RL_shank_link" pos="0 0.08302001125385731 -0.2099999955509748">
+            <joint name="RL_shank_joint" type="hinge" axis="0 0.9999999999999987 5.345268026725041e-8" limited="true" range="-2.722713633111154 -0.6894050545377601" damping="0" frictionloss="0" />
+            <inertial pos="0.007970132995633056 -0.006500003008733325 -0.07821016113477512" mass="0.14788" fullinertia="0.0007147513664836066 0.0007332722399999982 0.00002849947351639535 -3.516394233029372e-12 0.00006561686138804744 3.767199332051668e-11" />
+            <geom pos="0 0 0" quat="0.5000000144279868 -0.4999999855720128 -0.49999998557201225 -0.5000000144279874" group="1" contype="0" conaffinity="0" mass="0" material="RL_shank_link_mat" type="mesh" mesh="visual_RL_shank_link" />
+            <geom name="RL_shank_link_collision" class="xz2_collision" type="cylinder" pos="0.00826853 -0.00650008 -0.10561105" size="0.013 0.11" quat="0.999753137 1.3e-08 -0.022218585 0" />
+            <body name="RL_foot_link" pos="0.2532549933288873 -0.03825932334222448 -0.1242358752643687">
+              <inertial pos="-0.2673043436257442 0.03176870392390261 -0.1030609934735448" mass="0.068" fullinertia="0.00002093551779379162 0.00002966859700099231 0.00001873932120521611 -1.150011101997362e-8 -0.000007411933282802478 -7.015871265422405e-9" />
+              <site name="RL" type="sphere" pos="-0.2716859556198691 0.03178553951803736 -0.1081725364798249" size="0.01" group="5" />
+              <geom pos="0 0 0" quat="0.9999999999999994 1.339745073030514e-8 -2.6794895222962622e-8 -1.339745073030514e-8" group="1" contype="0" conaffinity="0" mass="0" material="RL_foot_link_mat" type="mesh" mesh="visual_RL_foot_link" />
+              <geom name="RL_foot_link_collision" class="xz2_foot" type="sphere" pos="-0.2716859556198691 0.03178553951803736 -0.1081725364798249" size="0.02399999902236529" />
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="mid360" pos="0.01645499 0.129540665 -0.3342358600000001">
+        <inertial pos="0.10728541 -0.12954811 0.41647622" mass="0.265" fullinertia="0.00012299711 0.00012944643 0.00013070866 -4.7528974e-9 8.6006975e-7 -2.8734881e-8" />
+        <geom pos="0 0 0" group="1" contype="0" conaffinity="0" mass="0" material="mid360_mat" type="mesh" mesh="visual_mid360" />
+        <geom name="mid360_collision" class="xz2_collision" type="box" pos="0.1070450107763672 -0.1295406700953674 0.4247844202734375" size="0.03004855346679686 0.03243691778182984 0.03243692016601563" quat="0.7071067811865475 0 0.7071067811865475 0" />
+      </body>
+      <body name="imu_site" pos="0.01645499 0.129540665 -0.3342358600000001">
+        <inertial pos="-0.016783382 -0.12954067 0.40150505" mass="0.02" fullinertia="0.0000026134756 0.0000016702255 0.0000040848871 0 -1.4492733e-8 0" />
+        <geom pos="0 0 0" group="1" contype="0" conaffinity="0" mass="0" material="imu_site_mat" type="mesh" mesh="visual_imu_site" />
+        <geom name="imu_site_collision" class="xz2_collision" type="box" pos="-0.01645498636260986 -0.1295406679496002 0.3992358668066406" size="0.004500000000000004 0.01300000095367432 0.01799999213218689" quat="0.5000000000000001 -0.5 0.5000000000000001 0.5" />
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <position name="FL_hip_joint_servo" joint="FL_hip_joint" kp="5" forcelimited="true" forcerange="-10 10" />
+    <position name="FL_thigh_joint_servo" joint="FL_thigh_joint" kp="5" forcelimited="true" forcerange="-10 10" />
+    <position name="FL_shank_joint_servo" joint="FL_shank_joint" kp="5" forcelimited="true" forcerange="-10 10" />
+    <position name="FR_hip_joint_servo" joint="FR_hip_joint" kp="5" forcelimited="true" forcerange="-10 10" />
+    <position name="FR_thigh_joint_servo" joint="FR_thigh_joint" kp="5" forcelimited="true" forcerange="-10 10" />
+    <position name="FR_shank_joint_servo" joint="FR_shank_joint" kp="5" forcelimited="true" forcerange="-10 10" />
+    <position name="RR_hip_joint_servo" joint="RR_hip_joint" kp="5" forcelimited="true" forcerange="-10 10" />
+    <position name="RR_thigh_joint_servo" joint="RR_thigh_joint" kp="5" forcelimited="true" forcerange="-10 10" />
+    <position name="RR_shank_joint_servo" joint="RR_shank_joint" kp="5" forcelimited="true" forcerange="-10 10" />
+    <position name="RL_hip_joint_servo" joint="RL_hip_joint" kp="5" forcelimited="true" forcerange="-10 10" />
+    <position name="RL_thigh_joint_servo" joint="RL_thigh_joint" kp="5" forcelimited="true" forcerange="-10 10" />
+    <position name="RL_shank_joint_servo" joint="RL_shank_joint" kp="5" forcelimited="true" forcerange="-10 10" />
+  </actuator>
+  <sensor>
+    <gyro name="imu_ang_vel" site="imu" />
+    <accelerometer name="imu_acc" site="imu" />
+    <framequat name="imu_quat" objtype="site" objname="imu" />
+    <framepos name="frame_pos" objtype="site" objname="imu" />
+    <framelinvel name="imu_lin_vel" objtype="site" objname="imu" />
+  </sensor>
+</mujoco>
