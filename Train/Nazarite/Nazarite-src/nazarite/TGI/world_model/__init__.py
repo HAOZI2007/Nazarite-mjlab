@@ -1,4 +1,4 @@
-"""Contact-force world model, policy and critic networks, and the replay buffer."""
-
-from .buffer import ReplayBuffer
-from .networks import Critic, ImpulseWorldModel, Policy, RunningNorm
+"""Compatibility package alias for TGI XZ1."""
+import importlib as _importlib
+import sys as _sys
+_sys.modules[__name__] = _importlib.import_module("nazarite.TGI.xz1.world_model")

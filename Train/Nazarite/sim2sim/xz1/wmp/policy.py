@@ -9,9 +9,9 @@ import numpy as np
 import torch
 from tensordict import TensorDict
 
-from nazarite.rl.wmp.world_model import WMPWorldModel, WMPWorldModelCfg
-from nazarite.rl.wmp.xz1_dataset import CONTRACT, sanitize_xz1_depth
-from nazarite.rl.xz1.student import STUDENT_FORMAT, build_student, file_sha256
+from nazarite.WMP.common.rl.world_model import WMPWorldModel, WMPWorldModelCfg
+from nazarite.WMP.xz1.dataset import CONTRACT, sanitize_xz1_depth
+from nazarite.WMP.xz1.rl.student import STUDENT_FORMAT, build_student, file_sha256
 from sim2sim.shared.config import CONTROL_DT, PHYSICS_DT
 from sim2sim.xz1.him.main import ACTION_OFFSET, DEFAULT_Q, JOINT_NAMES
 

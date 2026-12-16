@@ -11,7 +11,7 @@ import torch
 from tensordict import TensorDict
 
 from nazarite.config.train_config.xz1.teacher_env_cfg import SCAN_X, SCAN_Y
-from nazarite.rl.xz1.student import load_teacher
+from nazarite.WMP.xz1.rl.student import load_teacher
 from sim2sim.shared.config import CONTROL_DT
 
 

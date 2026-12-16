@@ -11,7 +11,7 @@ import torch
 from mjlab.envs import ManagerBasedRlEnv
 from mjlab.rl import RslRlVecEnvWrapper
 from mjlab.viewer import NativeMujocoViewer, ViserPlayViewer
-from nazarite.rl.xz1.student import load_student_policy, student_eval_cfg
+from nazarite.WMP.xz1.rl.student import load_student_policy, student_eval_cfg
 from nazarite.scripts.xz1.evaluate_xz1_wmp import TERRAINS
 
 

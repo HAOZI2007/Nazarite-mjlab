@@ -25,10 +25,10 @@ from nazarite.config.train_config.xz1.teacher_rl_cfg import (
 )
 from nazarite.config.train_config.xz1.tgi_rl_cfg import xz1_tgi_runner_cfg
 from nazarite.config.train_config.xz1.wtw_rl_cfg import xz1_wtw_runner_cfg
-from nazarite.rl.him.runner import HIMOnPolicyRunner
-from nazarite.rl.xz1.getup_runner import XZ1GetupRunner
-from nazarite.rl.xz1.teacher import XZ1TerrainTeacherRunner
-from nazarite.TGI.training.runner import TGIOnPolicyRunner
+from nazarite.HIM.common.rl.runner import HIMOnPolicyRunner
+from nazarite.FRNet.xz1.rl.getup_runner import XZ1GetupRunner
+from nazarite.HIM.xz1.rl.teacher import XZ1TerrainTeacherRunner
+from nazarite.TGI.xz1.training.runner import TGIOnPolicyRunner
 
 register_mjlab_task(
     task_id="Nazarite-FRNet-Recovery-XZ1",

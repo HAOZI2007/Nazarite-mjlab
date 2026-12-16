@@ -26,9 +26,9 @@ from nazarite.config.train_config.xz1.him_obstacles import (
 from nazarite.config.train_config.xz1.him_rl_cfg import xz1_him_runner_cfg
 from nazarite.config.train_config.xz1.teacher_env_cfg import Nazarite_WMP_HIM_Eval_XZ1
 from nazarite.config.train_config.xz1.teacher_rl_cfg import xz1_teacher_runner_cfg
-from nazarite.rl.him.runner import HIMOnPolicyRunner
-from nazarite.rl.xz1.student import load_student_policy, student_eval_cfg
-from nazarite.rl.xz1.teacher import XZ1TerrainTeacherRunner
+from nazarite.HIM.common.rl.runner import HIMOnPolicyRunner
+from nazarite.WMP.xz1.rl.student import load_student_policy, student_eval_cfg
+from nazarite.HIM.xz1.rl.teacher import XZ1TerrainTeacherRunner
 
 TERRAINS = XZ1_TERRAIN_NAMES
 

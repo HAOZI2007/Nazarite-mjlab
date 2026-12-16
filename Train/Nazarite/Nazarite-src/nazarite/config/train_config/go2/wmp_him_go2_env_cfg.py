@@ -35,15 +35,15 @@ from nazarite.config.train_config.go2.wmp_terrain import (
     WMP_TERRAIN_NAMES,
     WMP_TERRAINS_CFG,
 )
-from nazarite.mdp.shared import rewards as custom_rewards
-from nazarite.mdp.shared.commands import TerrainConditionedVelocityCommandCfg
-from nazarite.mdp.wmp import curriculums as wmp_curriculums
-from nazarite.mdp.wmp import events as wmp_events
-from nazarite.mdp.wmp import metrics as wmp_metrics
-from nazarite.mdp.wmp import observations as wmp_observations
-from nazarite.mdp.wmp import rewards as wmp_rewards
-from nazarite.mdp.wmp import terminations as wmp_terminations
-from nazarite.rl.wmp.world_model import WMPWorldModelCfg
+from nazarite.common.mdp import rewards as custom_rewards
+from nazarite.common.mdp.commands import TerrainConditionedVelocityCommandCfg
+from nazarite.WMP.common.mdp import curriculums as wmp_curriculums
+from nazarite.WMP.common.mdp import events as wmp_events
+from nazarite.WMP.common.mdp import metrics as wmp_metrics
+from nazarite.WMP.common.mdp import observations as wmp_observations
+from nazarite.WMP.common.mdp import rewards as wmp_rewards
+from nazarite.WMP.common.mdp import terminations as wmp_terminations
+from nazarite.WMP.common.rl.world_model import WMPWorldModelCfg
 
 WMP_FEATURE_DIM = 512
 WMP_REFERENCE_INIT_PROBABILITY = 0.0

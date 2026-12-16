@@ -15,8 +15,8 @@ from tensordict import TensorDict
 from mjlab.envs import ManagerBasedRlEnvCfg, mdp
 from mjlab.managers.observation_manager import ObservationGroupCfg
 from mjlab.managers.recorder_manager import RecorderTerm, RecorderTermCfg
-from nazarite.mdp.him.numerics import checked_observation
-from nazarite.mdp.shared.observations import phase
+from nazarite.HIM.common.mdp.numerics import checked_observation
+from nazarite.common.mdp.observations import phase
 
 ESTIMATOR_TERMS = (
     "base_ang_vel",

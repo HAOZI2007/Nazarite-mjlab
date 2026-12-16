@@ -18,8 +18,8 @@ from nazarite.config.train_config.xz1.collect_env_cfg import attach_xz1_depth
 from nazarite.config.train_config.xz1.teacher_env_cfg import (
     Nazarite_WMP_HIM_Teacher_XZ1,
 )
-from nazarite.rl.wmp.xz1_dataset import CONTRACT
-from nazarite.rl.xz1.student import (
+from nazarite.WMP.xz1.dataset import CONTRACT
+from nazarite.WMP.xz1.rl.student import (
     STUDENT_FORMAT,
     XZ1VisualPolicy,
     action_distillation_step,

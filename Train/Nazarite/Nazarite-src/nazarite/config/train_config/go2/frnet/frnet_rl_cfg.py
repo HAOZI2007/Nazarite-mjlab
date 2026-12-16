@@ -23,7 +23,7 @@ class FRNetActorCfg(RslRlModelCfg):
     mcp_hidden_dims: tuple[int, ...] = (256, 128)
     use_vae: bool = False
     decoder_hidden_dims: tuple[int, ...] = (128, 256)
-    class_name: str = "nazarite.rl.fr_net.frnet_actor:FRNetActor"
+    class_name: str = "nazarite.FRNet.common.rl.frnet_actor:FRNetActor"
 
 
 @dataclass
@@ -35,7 +35,7 @@ class FRNetPpoAlgorithmCfg(RslRlPpoAlgorithmCfg):
     contact_loss_coef: float = 1.0
     reconstruction_loss_coef: float = 1.0
     vae_kl_loss_coef: float = 0.01
-    class_name: str = "nazarite.rl.fr_net.frnet_ppo:FRNetPPO"
+    class_name: str = "nazarite.FRNet.common.rl.frnet_ppo:FRNetPPO"
 
 
 def frnet_go2_recovery_runner_cfg(

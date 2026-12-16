@@ -17,7 +17,7 @@ from nazarite.config.train_config.xz1.teacher_env_cfg import (
     XZ1_TEACHER_SCAN_UPDATE_PERIOD,
     Nazarite_WMP_HIM_Teacher_XZ1,
 )
-from nazarite.TGI.constants import MAX_LAG
+from nazarite.TGI.xz1.constants import MAX_LAG
 
 
 def _tgi_failure(env) -> torch.Tensor:

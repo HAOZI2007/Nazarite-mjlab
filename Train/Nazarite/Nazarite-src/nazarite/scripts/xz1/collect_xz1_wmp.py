@@ -26,12 +26,12 @@ from nazarite.config.train_config.xz1.him_env_cfg import XZ1_HIM_TERRAIN_ROWS
 from nazarite.config.train_config.xz1.him_obstacles import OBSTACLE_TERRAIN_NAMES
 from nazarite.config.train_config.xz1.teacher_env_cfg import Nazarite_WMP_HIM_Eval_XZ1
 from nazarite.config.train_config.xz1.teacher_rl_cfg import xz1_teacher_runner_cfg
-from nazarite.rl.wmp.xz1_dataset import (
+from nazarite.WMP.xz1.dataset import (
     EpisodeWriter,
     sanitize_xz1_depth,
     xz1_wm_prop,
 )
-from nazarite.rl.xz1.teacher import XZ1TerrainTeacherActor, XZ1TerrainTeacherRunner
+from nazarite.HIM.xz1.rl.teacher import XZ1TerrainTeacherActor, XZ1TerrainTeacherRunner
 from nazarite.scripts.xz1.evaluate_xz1_wmp import (
     TERRAINS,
     EpisodeAllocation,

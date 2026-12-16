@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 from nazarite.config.train_config.xz1.him_env_cfg import Nazarite_HIM_Complex_Terrain_XZ1
-from nazarite.mdp.shared.curriculums import terrain_levels_delta
+from nazarite.common.mdp.curriculums import terrain_levels_delta
 
 
 class _Scene(dict):

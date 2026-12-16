@@ -33,7 +33,7 @@ where = ["Nazarite-src"]
 include = ["nazarite*"]
 
 [tool.setuptools.package-data]
-"nazarite.rl.wmp.reference_dreamer" = ["*.yaml", "*.md", "*.txt"]
+"nazarite.WMP.common.rl.reference_dreamer" = ["*.yaml", "*.md", "*.txt"]
 
 [tool.uv]
 default-groups = ["dev"]

@@ -24,8 +24,8 @@ from nazarite.config.train_config.go2.wmp_him_go2_env_cfg import (
     Nazarite_WMP_HIM_Complex_Terrain_Go2,
 )
 from nazarite.config.train_config.go2.wmp_rl_cfg import go2_wmp_him_runner_cfg
-from nazarite.rl.him.runner import HIMOnPolicyRunner
-from nazarite.rl.wmp.runner import WMPHIMOnPolicyRunner
+from nazarite.HIM.common.rl.runner import HIMOnPolicyRunner
+from nazarite.WMP.common.rl.runner import WMPHIMOnPolicyRunner
 
 register_mjlab_task(
     task_id="Nazarite-Velocity-Flat-Go2",

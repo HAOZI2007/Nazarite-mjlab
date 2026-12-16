@@ -13,8 +13,8 @@ import tyro
 from mjlab.envs import ManagerBasedRlEnv
 from mjlab.rl import RslRlVecEnvWrapper
 from mjlab.tasks.registry import load_env_cfg, load_rl_cfg, load_runner_cls
-from nazarite.mdp.fr_net.frnet_terminations import stable_recovery_mask
-from nazarite.mdp.xz1.getup import RandomDropReset
+from nazarite.FRNet.common.mdp.frnet_terminations import stable_recovery_mask
+from nazarite.FRNet.xz1.mdp.getup import RandomDropReset
 
 TASK_ID = "Nazarite-FRNet-Recovery-XZ1"
 

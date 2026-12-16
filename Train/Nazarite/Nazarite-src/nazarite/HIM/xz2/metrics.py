@@ -5,7 +5,7 @@ import torch
 from mjlab.entity import Entity
 from mjlab.envs import ManagerBasedRlEnv
 from mjlab.managers.scene_entity_config import SceneEntityCfg
-from nazarite.mdp.shared.rewards import _SAFE_STATE_LIMIT, _safe_tensor
+from nazarite.common.mdp.rewards import _SAFE_STATE_LIMIT, _safe_tensor
 
 
 def xz2_joint_action_abs(

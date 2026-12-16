@@ -13,8 +13,8 @@ from torch.nn import functional as F
 from torch.utils.data import DataLoader, RandomSampler
 from torch.utils.tensorboard import SummaryWriter
 
-from nazarite.rl.wmp.world_model import WMPWorldModel, WMPWorldModelCfg
-from nazarite.rl.wmp.xz1_dataset import CONTRACT, XZ1SequenceDataset
+from nazarite.WMP.common.rl.world_model import WMPWorldModel, WMPWorldModelCfg
+from nazarite.WMP.xz1.dataset import CONTRACT, XZ1SequenceDataset
 
 
 def sample_batches(dataset, batch_size: int, batches: int, seed: int):

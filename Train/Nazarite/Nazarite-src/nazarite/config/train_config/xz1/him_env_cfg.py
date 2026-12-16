@@ -64,11 +64,11 @@ from nazarite.config.train_config.xz1.him_terrain import (
 from nazarite.config.train_config.xz1.terminal_observations import (
     configure_estimator_observations,
 )
-from nazarite.mdp.him.numerics import configure_him_observations
-from nazarite.mdp.shared import curriculums as custom_curriculums
-from nazarite.mdp.shared import observations as custom_observations
-from nazarite.mdp.shared import rewards as custom_rewards
-from nazarite.mdp.shared import terminations as custom_terminations
+from nazarite.HIM.common.mdp.numerics import configure_him_observations
+from nazarite.common.mdp import curriculums as custom_curriculums
+from nazarite.common.mdp import observations as custom_observations
+from nazarite.common.mdp import rewards as custom_rewards
+from nazarite.common.mdp import terminations as custom_terminations
 
 # XZ1-local HIM knobs.  Keep these here instead of mutating the Go2 task.
 XZ1_HIM_NUM_ENVS = 800

@@ -23,11 +23,16 @@ def load_fit(path: str | Path) -> dict[str, float | np.ndarray]:
     with np.load(path) as result:
         names = tuple(str(name) for name in result["names"])
         values = np.asarray(result["values"], dtype=np.float64)
+        timestep = (
+            float(result["timestep_s"]) if "timestep_s" in result else SIM_TIMESTEP
+        )
     if names != PARAMETER_NAMES or values.shape != (len(PARAMETER_NAMES),):
         raise ValueError("Fit artifact parameter names or shape do not match XZ2")
     if not np.all(np.isfinite(values)):
         raise ValueError("Fit artifact contains non-finite parameter values")
-    lower, upper = parameter_bounds()
+    if not np.isfinite(timestep) or timestep <= 0:
+        raise ValueError("Fit artifact timestep must be finite and positive")
+    lower, upper = parameter_bounds(timestep=timestep)
     if np.any(values < lower) or np.any(values > upper):
         raise ValueError("Fit artifact contains parameters outside the XZ2 bounds")
     return {
@@ -35,8 +40,9 @@ def load_fit(path: str | Path) -> dict[str, float | np.ndarray]:
         "viscous_damping": values[NUM_JOINTS : 2 * NUM_JOINTS],
         "frictionloss": values[2 * NUM_JOINTS : 3 * NUM_JOINTS],
         "encoder_bias": values[3 * NUM_JOINTS : 4 * NUM_JOINTS],
+        "timestep_s": timestep,
         "delay_steps": int(np.rint(values[-1])),
-        "delay_ms": float(np.rint(values[-1]) * SIM_TIMESTEP * 1000),
+        "delay_ms": float(np.rint(values[-1]) * timestep * 1000),
         "values": values,
     }
 
@@ -94,6 +100,7 @@ def export_parameter_bundle(
         },
         "command_delay_steps": fitted["delay_steps"],
         "command_delay_ms": fitted["delay_ms"],
+        "identification_timestep_s": fitted["timestep_s"],
         "pd_gains": {
             "kp": [HIP_THIGH_KP if i % 3 != 2 else SHANK_KP for i in range(NUM_JOINTS)],
             "kd": [HIP_THIGH_KD if i % 3 != 2 else SHANK_KD for i in range(NUM_JOINTS)],
@@ -201,8 +208,14 @@ def apply_fit_to_xz2_training_cfg(
             "operation": "abs",
         },
     )
+    # PACE uses q - bias / target + bias, while mjlab uses
+    # q + encoder_bias / target - encoder_bias. Convert the fitted center into
+    # mjlab's sign convention before building its randomization interval.
     bias_ranges = {
-        joint: (float(value) - encoder_bias_spread, float(value) + encoder_bias_spread)
+        joint: (
+            -float(value) - encoder_bias_spread,
+            -float(value) + encoder_bias_spread,
+        )
         for joint, value in zip(JOINT_NAMES, fitted["encoder_bias"], strict=True)
     }
     env_cfg.events["encoder_bias"] = event_cfg(
@@ -213,6 +226,7 @@ def apply_fit_to_xz2_training_cfg(
 
     robot_cfg = env_cfg.scene.entities["robot"]
     for actuator in robot_cfg.articulation.actuators:
-        actuator.delay_min_lag = int(fitted["delay_steps"])
-        actuator.delay_max_lag = int(fitted["delay_steps"])
+        sim_steps = int(np.rint(fitted["delay_ms"] / (SIM_TIMESTEP * 1000)))
+        actuator.delay_min_lag = sim_steps
+        actuator.delay_max_lag = sim_steps
     return env_cfg

@@ -3,6 +3,7 @@
 import numpy as np
 
 from Real2Sim.optim import CMAES
+from Real2Sim.optim.cma_es import reflect_to_bounds
 
 
 def _minimize(function, initial_mean, sigma, target_loss, max_generations, seed=7):
@@ -95,3 +96,31 @@ def test_learns_rotated_quadratic_axes_and_shifted_optimum():
 
     assert loss <= 1e-8
     np.testing.assert_allclose(candidate, optimum, atol=1e-3)
+
+
+def test_reflects_samples_into_bounds():
+    samples = np.array([[-3.5, -1.0, 0.5, 2.0, 4.5]])
+    bounded = reflect_to_bounds(samples, np.full(5, -1.0), np.ones(5))
+
+    np.testing.assert_allclose(bounded, [[0.5, -1.0, 0.5, 0.0, 0.5]])
+
+
+def test_bounded_cma_es_can_optimize_at_a_bound():
+    optimizer = CMAES(np.zeros(2), sigma=0.5, seed=11, population_size=20)
+    lower = np.full(2, -1.0)
+    upper = np.ones(2)
+    optimum = np.array([1.0, -1.0])
+    best_loss = np.inf
+    best_candidate = None
+
+    for _ in range(180):
+        candidates = reflect_to_bounds(optimizer.ask(), lower, upper)
+        losses = np.sum((candidates - np.array([1.8, -1.7])) ** 2, axis=1)
+        order = np.argsort(losses)
+        optimizer.update_distribution(candidates[order])
+        if losses[order[0]] < best_loss:
+            best_loss = float(losses[order[0]])
+            best_candidate = candidates[order[0]].copy()
+
+    assert best_candidate is not None
+    np.testing.assert_allclose(best_candidate, optimum, atol=0.03)

@@ -15,7 +15,7 @@ from nazarite.config.train_config.go2.him_rl_cfg import (
 
 @dataclass
 class RslRlWMPHIMActorCfg(RslRlHimActorCfg):
-    class_name: str = "nazarite.rl.wmp.actor:WMPHIMActorModel"
+    class_name: str = "nazarite.WMP.common.rl.actor:WMPHIMActorModel"
     world_model_feature_group: str = "world_model_feature"
     world_model_feature_dim: int = 512
     visual_latent_dim: int = 32
@@ -25,7 +25,7 @@ class RslRlWMPHIMActorCfg(RslRlHimActorCfg):
 @dataclass
 class RslRlWMPHIMRunnerCfg(RslRlHimRunnerCfg):
     actor: RslRlHimActorCfg = field(default_factory=RslRlWMPHIMActorCfg)
-    class_name: str = "nazarite.rl.wmp.runner:WMPHIMOnPolicyRunner"
+    class_name: str = "nazarite.WMP.common.rl.runner:WMPHIMOnPolicyRunner"
     experiment_name: str = "go2_wmp_him_complex"
     num_steps_per_env: int = 64
     # Hard floor on the adaptive learning rate. rsl-rl's own clamp is 1e-5, and

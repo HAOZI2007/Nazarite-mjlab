@@ -25,7 +25,7 @@ from nazarite.config.robot_config.go2_cfg import (
     get_go2_cfg,
 )
 from nazarite.config.train_config.shared.base_env_cfg import make_base_env_cfg
-from nazarite.mdp.shared import rewards as custom_rewards
+from nazarite.common.mdp import rewards as custom_rewards
 
 
 def Nazarite_Velocity_Flat_Go2(

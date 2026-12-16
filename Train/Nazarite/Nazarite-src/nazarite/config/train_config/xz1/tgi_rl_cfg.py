@@ -8,7 +8,7 @@ from mjlab.rl import RslRlBaseRunnerCfg
 
 @dataclass
 class XZ1TGIRunnerCfg(RslRlBaseRunnerCfg):
-    class_name: str = "nazarite.TGI.training.runner:TGIOnPolicyRunner"
+    class_name: str = "nazarite.TGI.xz1.training.runner:TGIOnPolicyRunner"
     max_iterations: int = 30_000
     save_interval: int = 2_000
     logger: Literal["wandb", "tensorboard"] = "tensorboard"

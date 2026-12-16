@@ -46,13 +46,13 @@ from nazarite.config.train_config.xz1.him_terrain import (
     BoxHighWallTerrainCfg,
     BoxTireArrayTerrainCfg,
 )
-from nazarite.mdp.him.numerics import configure_him_observations
-from nazarite.mdp.him.terminal_observations import configure_estimator_observations
-from nazarite.mdp.shared import curriculums as custom_curriculums
-from nazarite.mdp.shared import events as custom_events
-from nazarite.mdp.shared import observations as custom_observations
-from nazarite.mdp.shared import rewards as custom_rewards
-from nazarite.mdp.shared.commands import TerrainConditionedVelocityCommandCfg
+from nazarite.HIM.common.mdp.numerics import configure_him_observations
+from nazarite.HIM.common.mdp.terminal_observations import configure_estimator_observations
+from nazarite.common.mdp import curriculums as custom_curriculums
+from nazarite.common.mdp import events as custom_events
+from nazarite.common.mdp import observations as custom_observations
+from nazarite.common.mdp import rewards as custom_rewards
+from nazarite.common.mdp.commands import TerrainConditionedVelocityCommandCfg
 
 HIM_LINK_MASS_RANGE = (0.8, 1.2)
 HIM_EFFORT_LIMIT_RANGE = (0.9, 1.1)

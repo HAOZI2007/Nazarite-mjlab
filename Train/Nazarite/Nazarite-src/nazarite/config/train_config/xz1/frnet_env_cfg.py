@@ -31,8 +31,8 @@ from nazarite.config.robot_config.xz1_cfg import (
     XZ1_FOOT_GEOMS,
     get_xz1_cfg,
 )
-from nazarite.mdp.xz1 import getup
-from nazarite.mdp.xz1.frnet import StableRecoveryMetric
+from nazarite.FRNet.xz1.mdp import getup
+from nazarite.FRNet.xz1.mdp.frnet import StableRecoveryMetric
 
 XZ1_GETUP_HEIGHT = 0.30
 XZ1_GETUP_SETTLE_STEPS = 25

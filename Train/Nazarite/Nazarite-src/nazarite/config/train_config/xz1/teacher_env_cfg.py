@@ -68,12 +68,12 @@ from nazarite.config.train_config.xz1.him_terrain import (
 from nazarite.config.train_config.xz1.terminal_observations import (
     configure_estimator_observations,
 )
-from nazarite.mdp.him.numerics import configure_him_observations
-from nazarite.mdp.shared import curriculums as custom_curriculums
-from nazarite.mdp.shared import observations as custom_observations
-from nazarite.mdp.shared import rewards as custom_rewards
-from nazarite.mdp.shared import terminations as custom_terminations
-from nazarite.mdp.xz1.diagnostics import XZ1CourseDiagnostics
+from nazarite.HIM.common.mdp.numerics import configure_him_observations
+from nazarite.common.mdp import curriculums as custom_curriculums
+from nazarite.common.mdp import observations as custom_observations
+from nazarite.common.mdp import rewards as custom_rewards
+from nazarite.common.mdp import terminations as custom_terminations
+from nazarite.HIM.xz1.mdp.diagnostics import XZ1CourseDiagnostics
 
 # Teacher-owned environment parameters; changes do not modify the base HIM task.
 # Keep three 10 Hz scans (the current frame plus the two preceding frames).

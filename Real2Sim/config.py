@@ -75,6 +75,13 @@ SHANK_KD = 1.8
 TORQUE_LIMIT = 31.7
 
 
-def parameter_bounds() -> tuple[np.ndarray, np.ndarray]:
-    """Return independent copies of lower and upper parameter bounds."""
-    return LOWER_BOUNDS.copy(), UPPER_BOUNDS.copy()
+def parameter_bounds(
+    timestep: float = SIM_TIMESTEP, max_delay_s: float = 0.05
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return parameter bounds, keeping the maximum physical delay at 50 ms."""
+    if timestep <= 0 or max_delay_s < 0:
+        raise ValueError("timestep must be positive and max_delay_s non-negative")
+    lower = LOWER_BOUNDS.copy()
+    upper = UPPER_BOUNDS.copy()
+    upper[-1] = np.floor(max_delay_s / timestep + 1e-9)
+    return lower, upper

@@ -11,7 +11,7 @@ import pytest
 import torch
 from nazarite.config.train_config.xz1.teacher_env_cfg import Nazarite_WMP_HIM_Eval_XZ1, Nazarite_WMP_HIM_Teacher_XZ1
 from nazarite.config.train_config.xz1.teacher_rl_cfg import xz1_teacher_runner_cfg
-from nazarite.rl.xz1.teacher import XZ1TerrainTeacherRunner
+from nazarite.HIM.xz1.rl.teacher import XZ1TerrainTeacherRunner
 from nazarite.scripts.xz1.evaluate_xz1_wmp import evaluate_case
 
 from mjlab.envs import ManagerBasedRlEnv

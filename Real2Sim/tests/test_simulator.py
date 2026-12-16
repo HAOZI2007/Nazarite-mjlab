@@ -33,7 +33,16 @@ def test_mjlab_replay_scores_a_population_and_returns_states():
     assert np.all(np.isfinite(states))
     np.testing.assert_allclose(states[:, 0], np.tile(positions[0], (2, 1)), atol=1e-6)
 
-    wrong_rate_time = np.arange(4, dtype=np.float64) * 0.01
+    hardware_time = np.arange(3, dtype=np.float64) * 0.02
+    hardware_positions = np.tile(positions[0], (len(hardware_time), 1))
+    hardware_trajectory = Trajectory(
+        hardware_time, hardware_positions.copy(), hardware_positions.copy()
+    )
+    hardware_scores = replay.score(hardware_trajectory, parameters)
+    assert hardware_scores.shape == (2,)
+    assert np.all(np.isfinite(hardware_scores))
+
+    wrong_rate_time = np.arange(4, dtype=np.float64) * 0.007
     wrong_rate = Trajectory(wrong_rate_time, positions.copy(), positions.copy())
-    with pytest.raises(ValueError, match="timestep must be 0.005 s"):
+    with pytest.raises(ValueError, match="integer multiple"):
         replay.score(wrong_rate, parameters)

@@ -23,6 +23,90 @@ generator checks the XZ2 XML joint limits before saving. The file contains
 command targets only; the robot collector must add timestamped measured joint
 positions to produce a fitting recording.
 
+## IM6014 data collection
+
+The standalone collector lives in `Real2Sim/collector/`. It uses an independent
+configuration file and compiles against the IM6014 transport sources in
+`Sim2Real/hardware/`; it does not edit or read the Sim2Real deployment config.
+The requested motor cycle is 5 ms (200 Hz), but this rate must pass the
+non-actuating hardware timing probe before any trajectory is run. Generate a
+20-second chirp whose target speed stays inside the collector's default 8 rad/s
+limit:
+
+```sh
+PYTHONPATH=. uv run --project Train/Nazarite python -m Real2Sim.chirp \
+  --duration 20 --timestep 0.005 --min-frequency 0.1 --max-frequency 2.5 \
+  --output data/xz2_chirp_targets.csv --format csv
+```
+
+Build and preview without opening any motor ports:
+
+```sh
+cmake -S Real2Sim/collector -B Real2Sim/collector/build
+cmake --build Real2Sim/collector/build -j2
+Real2Sim/collector/build/real2sim_collector --preview \
+  Real2Sim/collector/xz2_collect.conf data/xz2_chirp_targets.csv
+```
+
+After confirming the configured four UART paths and motor IDs, measure whether
+the IM6014 buses can sustain 200 Hz without enabling motor torque:
+
+```sh
+Real2Sim/collector/build/real2sim_collector --probe \
+  Real2Sim/collector/xz2_collect.conf 5
+```
+
+The probe polls feedback with disabled commands, measures completed three-motor
+serial sweeps, and sends STOP on exit. It passes only if each leg averages at
+least 198 Hz, no cycle deadline is missed, and every measured serial sweep is
+under 5 ms. A failed probe means this hardware path has not demonstrated a
+reliable 5 ms acquisition period; do not start the chirp collection at that
+rate.
+
+Before collecting, edit the separate `xz2_collect.conf` with the actual UART
+paths, motor ID layout, verified motor gains, and safety limits. `--run` first
+holds the measured pose while ramping PD gains, then moves each joint along a
+speed and acceleration limited smooth trajectory to the first target row. It
+waits for all joints to remain within the configured position and speed
+tolerances before starting the chirp timer and recording. The robot must be
+securely supported throughout this active preposition stage. At startup, a
+joint may begin up to `preposition.start_angle_margin_rad` beyond its configured
+range; during preposition it must move inward and enter the normal range before
+chirp recording can start. This margin does not change the operating range. Set
+`calibration.file` to a frozen format version 2 calibration exported by the
+project's motor calibration tool. By default, place a collector-specific copy
+at `Real2Sim/collector/calibration/motor_offsets.txt`; the collector does not
+read the Sim2Real deployment calibration path. The collector checks feedback
+freshness, motor errors and warnings, temperature, measured torque, joint range
+and speed, tracking error, target speed, and cycle jitter. It writes a CSV
+without overwriting an existing file; `Ctrl+C`, communication faults, or a
+safety limit cause it to stop the motors.
+
+Only run `--run` after validating the physical setup, gains, limits, emergency
+power disconnect, and a low amplitude preview with the robot safely supported:
+
+```sh
+Real2Sim/collector/build/real2sim_collector --run \
+  Real2Sim/collector/xz2_collect.conf data/xz2_chirp_targets.csv \
+  data/recordings/xz2_chirp_001.csv
+```
+
+The CSV stores timestamped XML-coordinate targets and measured positions, plus
+velocity, feedback torque, voltage, motor temperatures, feedback ages, gains,
+and cycle timing diagnostics. Convert a clean recording into the fitter's
+NPZ format with the matching 5 ms timestep:
+
+```sh
+PYTHONPATH=. uv run --project Train/Nazarite \
+  python -m Real2Sim.collector.convert_log \
+  --input data/recordings/xz2_chirp_001.csv \
+  --output data/recordings/xz2_chirp_001.npz --timestep 0.005
+```
+
+The converted file is ready for the fitting command below. The 200 Hz logger
+identifies command delay in 5 ms increments, matching mjlab's 5 ms actuator
+steps.
+
 ## Recording format and fitting
 
 Save synchronized arrays as an `.npz` file:

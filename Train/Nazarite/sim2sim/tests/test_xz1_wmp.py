@@ -10,7 +10,7 @@ import torch
 from tensordict import TensorDict
 
 from nazarite.config.train_config.xz1.collect_env_cfg import XZ1DepthCfg
-from nazarite.rl.xz1.student import XZ1VisualPolicy
+from nazarite.WMP.xz1.rl.student import XZ1VisualPolicy
 from sim2sim.xz1.him.main import SCENE, XZ1IO
 from sim2sim.xz1.wmp.camera import CAMERA_NAME, WMPDepthCamera, install_camera
 from sim2sim.xz1.wmp.main import DEFAULT_POLICY

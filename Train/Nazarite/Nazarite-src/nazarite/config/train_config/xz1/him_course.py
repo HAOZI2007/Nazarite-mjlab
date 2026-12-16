@@ -15,17 +15,17 @@ from mjlab.tasks.velocity.mdp.rewards import self_collision_cost
 from mjlab.utils.lab_api.math import wrap_to_pi
 from nazarite.config.robot_config.xz1_cfg import XZ1_FOOT_SITES
 from nazarite.config.train_config.xz1.him_obstacles import OBSTACLE_TERRAIN_NAMES, lerp
-from nazarite.mdp.shared.commands import (
+from nazarite.common.mdp.commands import (
     TerrainConditionedVelocityCommand,
     TerrainConditionedVelocityCommandCfg,
 )
-from nazarite.mdp.shared.events import reset_root_state_uniform_facing_high_wall
-from nazarite.mdp.shared.rewards import (
+from nazarite.common.mdp.events import reset_root_state_uniform_facing_high_wall
+from nazarite.common.mdp.rewards import (
     hip_joint_deviation_penalty,
     safe_base_ang_vel,
     terrain_variable_posture,
 )
-from nazarite.mdp.xz1.contacts import GapBottomContact
+from nazarite.HIM.xz1.mdp.contacts import GapBottomContact
 
 NARROW_TERRAIN_NAMES = ("narrow_stairs", "narrow_ramp")
 COURSE_TERRAIN_NAMES = (*NARROW_TERRAIN_NAMES, *OBSTACLE_TERRAIN_NAMES)

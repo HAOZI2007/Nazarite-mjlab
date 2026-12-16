@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from Real2Sim.chirp import generate_chirp, save_chirp
+from Real2Sim.chirp import generate_chirp, save_chirp, save_chirp_csv
 from Real2Sim.config import DEFAULT_INITIAL_POSITION, JOINT_NAMES
 
 
@@ -32,3 +32,18 @@ def test_chirp_rejects_excursion_that_exceeds_joint_limits():
 
     with pytest.raises(ValueError, match="joint limit"):
         generate_chirp(amplitude_scale=1.0)
+
+
+def test_chirp_csv_uses_named_joint_order_and_hardware_period(tmp_path):
+    excitation = generate_chirp(
+        duration=0.2,
+        timestep=0.02,
+        min_frequency=0.1,
+        max_frequency=1.0,
+        amplitude_scale=0.25,
+    )
+    path = save_chirp_csv(excitation, tmp_path / "targets.csv")
+    lines = path.read_text(encoding="utf-8").splitlines()
+
+    assert lines[0] == "time_s," + ",".join(JOINT_NAMES)
+    assert len(lines) == len(excitation.time) + 1

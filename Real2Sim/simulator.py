@@ -37,9 +37,13 @@ class XZ2BatchReplay:
         population_size: int,
         device: str = "cuda:0" if torch.cuda.is_available() else "cpu",
         xml_path: str | Path = XZ2_XML,
+        timestep: float = SIM_TIMESTEP,
     ):
         self.population_size = int(population_size)
         self.device = device
+        self.timestep = float(timestep)
+        if not np.isfinite(self.timestep) or self.timestep <= 0:
+            raise ValueError("timestep must be finite and positive")
         xml_path = Path(xml_path)
         xml_text = xml_path.read_text(encoding="utf-8")
         xml_text = re.sub(r"<freejoint\s*/>", "", xml_text)
@@ -69,11 +73,11 @@ class XZ2BatchReplay:
             -TORQUE_LIMIT,
             TORQUE_LIMIT,
         )
-        self.model.opt.timestep = SIM_TIMESTEP
+        self.model.opt.timestep = self.timestep
 
         self.sim = Simulation(
             num_envs=self.population_size,
-            cfg=SimulationCfg(mujoco=MujocoCfg(timestep=SIM_TIMESTEP)),
+            cfg=SimulationCfg(mujoco=MujocoCfg(timestep=self.timestep)),
             model=self.model,
             device=device,
         )
@@ -98,10 +102,14 @@ class XZ2BatchReplay:
         the timestamped data convention.
         """
         values = np.asarray(parameters, dtype=np.float64)
-        if not np.isclose(trajectory.dt, SIM_TIMESTEP, rtol=0.0, atol=1e-7):
+        substeps_float = trajectory.dt / self.timestep
+        substeps = int(np.rint(substeps_float))
+        if substeps < 1 or not np.isclose(
+            substeps_float, substeps, rtol=0.0, atol=1e-5
+        ):
             raise ValueError(
-                f"Trajectory timestep must be {SIM_TIMESTEP:g} s; "
-                f"got {trajectory.dt:g} s"
+                f"Trajectory timestep {trajectory.dt:g} s must be an integer "
+                f"multiple of simulation timestep {self.timestep:g} s"
             )
         expected = (self.population_size, NUM_PARAMETERS)
         if values.shape != expected:
@@ -165,7 +173,8 @@ class XZ2BatchReplay:
             target_index = delayed_sample_indices(step, delays)
             delayed_target = targets[target_index]
             self.sim.data.ctrl[:, self._actuator_ids] = delayed_target + bias
-            self.sim.step()
+            for _ in range(substeps):
+                self.sim.step()
 
         scores = (squared_error / (len(trajectory.time) * NUM_JOINTS)).cpu().numpy()
         if states is None:

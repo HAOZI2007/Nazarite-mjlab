@@ -5,6 +5,27 @@ import numpy as np
 from Real2Sim.optim.gaussian_sampling import GaussianSampler
 
 
+def reflect_to_bounds(
+    samples: np.ndarray, lower: np.ndarray, upper: np.ndarray
+) -> np.ndarray:
+    """Reflect Gaussian samples into a box, preserving their evaluated coordinates."""
+    values = np.asarray(samples, dtype=np.float64)
+    lower = np.asarray(lower, dtype=np.float64)
+    upper = np.asarray(upper, dtype=np.float64)
+    if lower.ndim != 1 or upper.shape != lower.shape:
+        raise ValueError("Bounds must be one-dimensional arrays with matching shapes")
+    if values.shape[-1:] != lower.shape:
+        raise ValueError("Sample dimensions must match bounds")
+    if not np.all(np.isfinite(values)) or not np.all(np.isfinite(lower)):
+        raise ValueError("Samples and lower bounds must be finite")
+    if not np.all(np.isfinite(upper)) or np.any(upper <= lower):
+        raise ValueError("Upper bounds must be finite and greater than lower bounds")
+
+    width = upper - lower
+    phase = np.mod(values - lower, 2.0 * width)
+    return lower + np.where(phase <= width, phase, 2.0 * width - phase)
+
+
 class CMAES:
     """CMA-ES with ask/update_distribution and caller-sorted candidates."""
 

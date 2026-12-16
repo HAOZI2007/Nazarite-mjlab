@@ -4,13 +4,13 @@ from types import SimpleNamespace
 
 import torch
 from nazarite.config.train_config.go2.wmp_him_go2_env_cfg import Nazarite_WMP_HIM_Complex_Terrain_Go2
-from nazarite.mdp.wmp.observations import empty_world_model_feature
-from nazarite.mdp.wmp.rewards import feet_edge, feet_edge_curriculum_scale
-from nazarite.mdp.wmp.terminations import base_contact, fall, forward_course_bounds, reference_time_out, velocity_violation
-from nazarite.rl.wmp.actor import WMPHIMActorModel
-from nazarite.rl.wmp.replay import WorldModelReplay
-from nazarite.rl.wmp.runner import WMPHIMOnPolicyRunner
-from nazarite.rl.wmp.world_model import WMPWorldModel, WMPWorldModelCfg
+from nazarite.WMP.common.mdp.observations import empty_world_model_feature
+from nazarite.WMP.common.mdp.rewards import feet_edge, feet_edge_curriculum_scale
+from nazarite.WMP.common.mdp.terminations import base_contact, fall, forward_course_bounds, reference_time_out, velocity_violation
+from nazarite.WMP.common.rl.actor import WMPHIMActorModel
+from nazarite.WMP.common.rl.replay import WorldModelReplay
+from nazarite.WMP.common.rl.runner import WMPHIMOnPolicyRunner
+from nazarite.WMP.common.rl.world_model import WMPWorldModel, WMPWorldModelCfg
 from tensordict import TensorDict
 
 from mjlab.sensor import CameraSensorCfg

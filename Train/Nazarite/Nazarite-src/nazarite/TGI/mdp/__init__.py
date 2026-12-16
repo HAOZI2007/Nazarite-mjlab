@@ -1,7 +1,4 @@
-"""State, rewards, terrain features and the ANYmal-D observation interface, all differentiable in torch."""
-
-from .heightmap import HeightMap
-from .interface import FootholdScan, JointMap
-from .kinematics import Kinematics
-from .mdp import MDP, RewardCfg, normalize_xi, unflatten_state
-from .terrain import TerrainFeatures
+"""Compatibility package alias for TGI XZ1."""
+import importlib as _importlib
+import sys as _sys
+_sys.modules[__name__] = _importlib.import_module("nazarite.TGI.xz1.mdp")

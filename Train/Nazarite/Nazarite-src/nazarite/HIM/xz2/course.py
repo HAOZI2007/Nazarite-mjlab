@@ -16,12 +16,12 @@ from mjlab.utils.lab_api.math import wrap_to_pi
 from nazarite.config.robot_config.xz2_cfg import XZ2_FOOT_SITES
 from nazarite.HIM.xz2.contacts import GapBottomContact
 from nazarite.HIM.xz2.obstacles import OBSTACLE_TERRAIN_NAMES, lerp
-from nazarite.mdp.shared.commands import (
+from nazarite.common.mdp.commands import (
     TerrainConditionedVelocityCommand,
     TerrainConditionedVelocityCommandCfg,
 )
-from nazarite.mdp.shared.events import reset_root_state_uniform_facing_high_wall
-from nazarite.mdp.shared.rewards import (
+from nazarite.common.mdp.events import reset_root_state_uniform_facing_high_wall
+from nazarite.common.mdp.rewards import (
     hip_joint_deviation_penalty,
     safe_base_ang_vel,
     terrain_variable_posture,
@@ -310,7 +310,7 @@ def reset_xz2_course(env, env_ids, pose_range, velocity_range=None):
 
 @dataclass(kw_only=True)
 class XZ2CourseVelocityCommandCfg(TerrainConditionedVelocityCommandCfg):
-    """Ordinary velocity sampling, with centerline following on narrow courses."""
+    """Velocity sampling with optional pure-forward commands on narrow courses."""
 
     narrow_speed_range: tuple[float, float] = (0.3, 0.7)
     lateral_gain: float = 0.8
@@ -348,7 +348,6 @@ class XZ2CourseVelocityCommand(TerrainConditionedVelocityCommand):
             *self.course_cfg.narrow_speed_range
         )
         self.is_standing_env[ids] = False
-        self.is_forward_env[ids] = False
         self.is_world_env[ids] = False
         self.is_heading_env[ids] = False
 
@@ -356,16 +355,25 @@ class XZ2CourseVelocityCommand(TerrainConditionedVelocityCommand):
         super()._update_command(env_ids)
         selected, position, *_ = course_bounds(self._env)
         ids = selected.nonzero(as_tuple=False).flatten()
-        yaw = self.robot.data.heading_w[ids]
-        world_y = (-self.course_cfg.lateral_gain * position[ids, 1]).clamp(
+        forward_ids = ids[self.is_forward_env[ids]]
+        course_ids = ids[~self.is_forward_env[ids]]
+        if forward_ids.numel() > 0:
+            self.vel_command_b[forward_ids, 0] = self._narrow_speed[forward_ids]
+            self.vel_command_b[forward_ids, 1:] = 0.0
+        if course_ids.numel() == 0:
+            return
+        yaw = self.robot.data.heading_w[course_ids]
+        world_y = (-self.course_cfg.lateral_gain * position[course_ids, 1]).clamp(
             -self.course_cfg.lateral_limit, self.course_cfg.lateral_limit
         )
-        world_x = self._narrow_speed[ids]
-        self.vel_command_b[ids, 0] = torch.cos(yaw) * world_x + torch.sin(yaw) * world_y
-        self.vel_command_b[ids, 1] = (
+        world_x = self._narrow_speed[course_ids]
+        self.vel_command_b[course_ids, 0] = (
+            torch.cos(yaw) * world_x + torch.sin(yaw) * world_y
+        )
+        self.vel_command_b[course_ids, 1] = (
             -torch.sin(yaw) * world_x + torch.cos(yaw) * world_y
         )
-        self.vel_command_b[ids, 2] = (
+        self.vel_command_b[course_ids, 2] = (
             -self.course_cfg.yaw_gain * wrap_to_pi(yaw)
         ).clamp(-self.course_cfg.yaw_limit, self.course_cfg.yaw_limit)
 

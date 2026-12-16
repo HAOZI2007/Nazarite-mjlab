@@ -11,7 +11,7 @@ from mjlab.rl import (
 from nazarite.config.train_config.go2.him_complex_env_cfg import (
     Nazarite_HIM_Complex_Terrain_Go2,
 )
-from nazarite.rl.him.runner import HIMOnPolicyRunner
+from nazarite.HIM.common.rl.runner import HIMOnPolicyRunner
 
 
 def Nazarite_HIM_Obstacle_Go2(play: bool = False):
@@ -67,7 +67,7 @@ class RslRlHimRunnerCfg(RslRlOnPolicyRunnerCfg):
         default_factory=lambda: RslRlModelCfg(hidden_dims=(512, 256, 128))
     )
     algorithm: RslRlHimAlgorithmCfg = field(default_factory=RslRlHimAlgorithmCfg)
-    class_name: str = "nazarite.rl.him_runner:HIMOnPolicyRunner"
+    class_name: str = "nazarite.HIM.common.rl.runner:HIMOnPolicyRunner"
     experiment_name: str = "go2_him"
     num_steps_per_env: int = 100
     max_iterations: int = 100_000

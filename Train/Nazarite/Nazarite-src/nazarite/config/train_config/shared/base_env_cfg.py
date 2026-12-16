@@ -18,11 +18,11 @@ from mjlab.tasks.velocity import mdp
 from mjlab.terrains import TerrainEntityCfg
 from mjlab.utils.noise import UniformNoiseCfg as Unoise
 from mjlab.viewer import ViewerConfig
-from nazarite.mdp.shared import rewards as custom_rewards
-from nazarite.mdp.shared.commands import GridAdaptiveVelocityCommandCfg
-from nazarite.mdp.wtw import commands as custom_wtw
-from nazarite.mdp.wtw import rewards as custom_wtw_rewards
-from nazarite.mdp.wtw.commands import WTWBehaviorCommandCfg
+from nazarite.common.mdp import rewards as custom_rewards
+from nazarite.common.mdp.commands import GridAdaptiveVelocityCommandCfg
+from nazarite.WTW.common.mdp import commands as custom_wtw
+from nazarite.WTW.common.mdp import rewards as custom_wtw_rewards
+from nazarite.WTW.common.mdp.commands import WTWBehaviorCommandCfg
 
 
 def _make_wtw_velocity_command() -> GridAdaptiveVelocityCommandCfg:

@@ -34,7 +34,7 @@ from mjlab.terrains.config import (
 )
 from nazarite.config.robot_config.go2_cfg import GO2_BASE_BODY
 from nazarite.config.train_config.go2.go2_env_cfgs import Nazarite_Velocity_Flat_Go2
-from nazarite.mdp.fr_net import (
+from nazarite.FRNet.common.mdp import (
     frnet_actions,
     frnet_curriculums,
     frnet_events,
@@ -42,7 +42,7 @@ from nazarite.mdp.fr_net import (
     frnet_rewards,
     frnet_terminations,
 )
-from nazarite.mdp.shared import rewards as common_rewards
+from nazarite.common.mdp import rewards as common_rewards
 
 # Fall recovery intentionally begins with the trunk and legs on the ground.
 # Heightfields are a poor fit for this reset distribution: a fallen Go2 can

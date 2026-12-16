@@ -1,6 +1,7 @@
 """Generate a bounded XZ2 multi-joint linear-chirp command trajectory."""
 
 import argparse
+import csv
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -72,9 +73,31 @@ def save_chirp(excitation: Excitation, output: str | Path) -> Path:
     return output
 
 
+def save_chirp_csv(excitation: Excitation, output: str | Path) -> Path:
+    """Save a named target CSV for the standalone C++ hardware collector."""
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(("time_s", *JOINT_NAMES))
+        writer.writerows(
+            (time, *position)
+            for time, position in zip(
+                excitation.time, excitation.target_position, strict=True
+            )
+        )
+    return output
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", default="data/xz2_chirp_targets.npz")
+    parser.add_argument(
+        "--format",
+        choices=("npz", "csv"),
+        default=None,
+        help="Defaults to csv for .csv output paths and npz otherwise.",
+    )
     parser.add_argument("--duration", type=float, default=20.0)
     parser.add_argument("--timestep", type=float, default=SIM_TIMESTEP)
     parser.add_argument("--min-frequency", type=float, default=0.1)
@@ -93,7 +116,11 @@ def main() -> None:
         max_frequency=args.max_frequency,
         amplitude_scale=args.amplitude_scale,
     )
-    path = save_chirp(excitation, args.output)
+    output_format = args.format or Path(args.output).suffix.lstrip(".") or "npz"
+    if output_format == "csv":
+        path = save_chirp_csv(excitation, args.output)
+    else:
+        path = save_chirp(excitation, args.output)
     swing = np.max(
         np.abs(excitation.target_position - DEFAULT_INITIAL_POSITION), axis=0
     )

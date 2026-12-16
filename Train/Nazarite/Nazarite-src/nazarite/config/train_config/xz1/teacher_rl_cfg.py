@@ -17,7 +17,7 @@ from nazarite.config.train_config.xz1.teacher_env_cfg import (
 
 @dataclass
 class XZ1TeacherActorCfg(RslRlHimActorCfg):
-    class_name: str = "nazarite.rl.xz1_teacher:XZ1TerrainTeacherActor"
+    class_name: str = "nazarite.HIM.xz1.rl.teacher:XZ1TerrainTeacherActor"
     scan_group: str = "teacher_scan"
     scan_history_length: int = XZ1_TEACHER_SCAN_HISTORY_LENGTH
     scan_update_period: float = XZ1_TEACHER_SCAN_UPDATE_PERIOD
@@ -25,7 +25,7 @@ class XZ1TeacherActorCfg(RslRlHimActorCfg):
 
 @dataclass
 class XZ1TeacherRunnerCfg(RslRlHimRunnerCfg):
-    class_name: str = "nazarite.rl.xz1_teacher:XZ1TerrainTeacherRunner"
+    class_name: str = "nazarite.HIM.xz1.rl.teacher:XZ1TerrainTeacherRunner"
     initial_checkpoint: str | None = None
 
 
