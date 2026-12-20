@@ -73,7 +73,7 @@ class XZ2SuperMimicCfg(BaseConfig):
     class env:
         """固定任务协议的维度、环境规模及回合预算。"""
 
-        num_envs = 256
+        num_envs = 2048
         num_actions = 12
         scene_extent = 2.0
         seed = 0
