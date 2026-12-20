@@ -272,6 +272,7 @@ class XZ2ReferenceTaskModel:
         data = env.scene["robot"].data
         sensor = env.scene["feet_ground_contact"].data
         history = env.scene["leg_ground_contact"].data.force_history
+        self_collision = env.scene["self_collision"].data.force_history
         momentum = env.scene["robot/root_angmom"].data
         return self._read_physical_kernel(
             data.root_link_pos_w,
@@ -290,6 +291,7 @@ class XZ2ReferenceTaskModel:
             sensor.force,
             data.actuator_force,
             history,
+            self_collision,
             momentum,
             data.root_link_quat_w,
         )
@@ -312,6 +314,7 @@ class XZ2ReferenceTaskModel:
         foot_force,
         actuator_force,
         leg_history,
+        self_collision_history,
         angular_momentum,
         quaternion,
     ):
@@ -327,6 +330,9 @@ class XZ2ReferenceTaskModel:
         ]
         height = position[:, 2:3] - self.surface_height(position[:, :2]).unsqueeze(-1)
         leg_force = leg_history.norm(dim=-1).amax(dim=2)
+        self_collision_force = self_collision_history.norm(dim=-1).reshape(
+            self_collision_history.shape[0], -1
+        ).amax(dim=-1, keepdim=True)
         momentum = yaw_rotate_inverse(angular_momentum, yaw)
         return torch.cat(
             (
@@ -346,6 +352,7 @@ class XZ2ReferenceTaskModel:
                 actuator_force,
                 leg_force,
                 momentum,
+                self_collision_force,
                 quaternion,
             ),
             -1,

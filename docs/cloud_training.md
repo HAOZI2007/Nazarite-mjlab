@@ -34,7 +34,7 @@
 ### 正常连接
 
 ```bash
-ssh -p 30142 root@183.147.142.40
+ssh -p 30296 root@183.147.142.40
 ```
 
 ### 本机出现 OpenSSL version mismatch
@@ -49,7 +49,7 @@ OpenSSL version mismatch. Built against 30000020, you have 30600030
 
 ```bash
 env -u LD_LIBRARY_PATH -u LD_PRELOAD \
-ssh -p 30142 root@183.147.142.40
+ssh -p 30296 root@183.147.142.40
 ```
 
 每个新的本机终端都可以单独连接云端。
@@ -76,7 +76,7 @@ https://github.com/HAOZI2007/Nazarite-mjlab.git
 
 ```bash
 env -u LD_LIBRARY_PATH -u LD_PRELOAD \
-scp -P 30142 -r \
+scp -P 30296 -r \
 "/home/haozi/桌面/Nazarite-mjlab" \
 root@183.147.142.40:/root/gpufree-data/
 ```
@@ -334,7 +334,7 @@ find /root/gpufree-data/Nazarite-mjlab/Train/Nazarite/logs/rsl_rl \
 
 ```bash
 env -u LD_LIBRARY_PATH -u LD_PRELOAD \
-scp -P 30142 -r \
+scp -P 30296 -r \
 root@183.147.142.40:/root/gpufree-data/Nazarite-mjlab/Train/Nazarite/logs/rsl_rl/Nazarite-XZ2-SuperMimic-Rough/2026-12-20_11-23-43 \
 "/home/haozi/桌面/"
 ```
@@ -355,7 +355,7 @@ tar -czf /root/gpufree-data/xz2_run.tar.gz \
 
 ```bash
 env -u LD_LIBRARY_PATH -u LD_PRELOAD \
-scp -P 30142 \
+scp -P 30296 \
 root@183.147.142.40:/root/gpufree-data/xz2_run.tar.gz \
 "/home/haozi/桌面/"
 ```
@@ -367,7 +367,7 @@ root@183.147.142.40:/root/gpufree-data/xz2_run.tar.gz \
 原因是本机 Conda 的 OpenSSL 动态库覆盖了系统 SSH。使用下面的连接方式：
 
 ```bash
-env -u LD_LIBRARY_PATH -u LD_PRELOAD ssh -p 30142 root@183.147.142.40
+env -u LD_LIBRARY_PATH -u LD_PRELOAD ssh -p 30296 root@183.147.142.40
 ```
 
 ### 找不到训练脚本

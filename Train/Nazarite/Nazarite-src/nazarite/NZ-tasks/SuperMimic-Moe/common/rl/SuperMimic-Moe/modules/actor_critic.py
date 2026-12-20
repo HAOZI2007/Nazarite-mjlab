@@ -1,11 +1,7 @@
 from __future__ import annotations
 
 import torch
-import torch.nn as nn
-from tensordict import TensorDict
-from torch.distributions import Normal
-from torch import Tensor
-from typing import Any, NoReturn
+from torch import Tensor, nn
 
 
 from .moe import L2Norm, MLP, Moe, RunningNorm
@@ -36,7 +32,9 @@ class StudentMoEEncoder(nn.Module):
             activation=activation,
         )
 
-    def forward(self, obs: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    def forward(
+        self, obs: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         encoded, weights = self.moe(obs)
         latent = self.norm_layer(encoded[..., : self.latent_dim])
         velocity = encoded[..., self.latent_dim : self.latent_dim + self.velocity_dim]
@@ -63,11 +61,17 @@ class HistoryActor(nn.Module):
 
     def framed(self, history: Tensor) -> Tensor:
         """接受[B,T,D]或展平的[B,T*D]；导出图传入展平历史，训练传入分帧历史。"""
-        return history if history.dim() == 3 else history.reshape(-1, self.history_length, self.observation_dim)
+        return (
+            history
+            if history.dim() == 3
+            else history.reshape(-1, self.history_length, self.observation_dim)
+        )
 
     def flatten_history(self, history: Tensor) -> Tensor:
         """外部历史按帧排列（旧到新）；展平后即估计器的逐帧输入布局。"""
-        return self.framed(history).reshape(-1, self.observation_dim * self.history_length)
+        return self.framed(history).reshape(
+            -1, self.observation_dim * self.history_length
+        )
 
     @torch.no_grad()
     def prepare_statistics(self, history: Tensor):
@@ -96,7 +100,9 @@ class MoeActor(HistoryActor):
     def __init__(self, spec, config):
         super().__init__(spec, config.moe_latent_dim)
         self.encoder = StudentMoEEncoder(
-            config.moe_expert_num, self.observation_dim * self.history_length, tuple(config.moe_hidden),
+            config.moe_expert_num,
+            self.observation_dim * self.history_length,
+            tuple(config.moe_hidden),
             self.latent_dim)
         self.actor = MLP(
             self.latent_dim + self.velocity_dim + self.observation_dim,
@@ -116,7 +122,9 @@ class MoeActor(HistoryActor):
         flattened = history.reshape(-1, self.observation_dim * self.history_length)
         latent, velocity = self.encode(flattened)
         current = self.frame_normalizer(flattened[:, -self.observation_dim:])
-        return self.actor(torch.cat((latent, velocity, current), -1))
+        return self.actor(torch.cat((latent, velocity, current), -1)).clamp(
+            -10.0, 10.0
+        )
 
 
 # ---------- 装配与价值网络 ----------

@@ -14,7 +14,6 @@ from ...common.supermimic.config import SuperMimicConfig
 from ...common.supermimic.export import export_policy
 from ...common.supermimic.interfaces import AlgorithmSpec
 from ...common.supermimic.policy import make_actor
-
 from ..config.loading import apply_settings, read_settings
 from ..config.xz2_supermimic_config import XZ2SuperMimicCfg
 from ..mdp.state_spec import JOINT_NAMES
@@ -35,21 +34,30 @@ def deployment_metadata(cfg, *, algorithm, actor) -> dict:
         "observation_layout": [
             {"name": "base_angular_velocity_body", "width": 3},
             {"name": "projected_gravity_body", "width": 3},
+            {"name": f"velocity_command_{command_frame}", "width": 3},
             {"name": "joint_position_offset_with_encoder_bias", "width": 12},
             {"name": "joint_velocity", "width": 12},
             {"name": "previous_unscaled_action", "width": 12},
-            {"name": f"velocity_command_{command_frame}", "width": 3},
         ] + phase_layout,
         "joint_names": list(JOINT_NAMES), "action_joint_names": list(JOINT_NAMES),
         "default_joint_positions": [float(cfg.init_state.default_joint[name]) for name in JOINT_NAMES],
+        "stance_precompensation": [
+            float(cfg.stance.precompensation[name]) for name in JOINT_NAMES
+        ],
         "action_scales": [
             control.action_scales[name]
             for _ in range(4)
             for name in ("hip", "thigh", "shank")
         ],
-        "joint_target_formula": "default_joint_positions + actions * action_scales",
+        "joint_target_formula": (
+            "default_joint_positions + stance_precompensation + "
+            "actions * action_scales"
+        ),
         "joint_target_coordinate": "encoder",
-        "simulation_physical_target_formula": "default_joint_positions + actions * action_scales - encoder_bias",
+        "simulation_physical_target_formula": (
+            "default_joint_positions + stance_precompensation + "
+            "actions * action_scales"
+        ),
         "control_dt_seconds": float(cfg.sim.timestep * cfg.control.decimation),
         "command_frame": command_frame,
         "observation_semantics": ("blind_proprioception_and_heading_velocity_command" if cfg.reward.tracking_linear_frame == "heading"
@@ -68,12 +76,16 @@ def deployment_metadata(cfg, *, algorithm, actor) -> dict:
                                 "components": ["vx", "vy", "vz"], "supervision": "same_time_real_state_mse"},
         "gait_phase": {
             "observed": phase_enabled, "columns": [45, 46] if phase_enabled else [],
-            "clock": "episode_elapsed_time", "period_seconds": cfg.reward.gait.period,
+            "clock": "episode_elapsed_time",
+            "period_seconds": cfg.reward.gait.period if phase_enabled else None,
             "phase_formula": "(round(episode_elapsed_time / control_dt) % (period / control_dt)) / (period / control_dt)",
             "feature_order": ["sin(2*pi*phase)", "cos(2*pi*phase)"],
             "command_magnitude_formula": "l2(command[:2]) + abs(command[2])",
             "moving_condition": "command_magnitude > standing_command_threshold",
-            "standing_command_threshold": cfg.reward.gait.command_threshold, "standing_features": "zero",
+            "standing_command_threshold": (
+                cfg.reward.gait.command_threshold if phase_enabled else None
+            ),
+            "standing_features": "zero",
         },
         "reference_commit": "d9eee9b3f248e5300e636c433255db2c1c3e086a",
     }

@@ -33,13 +33,18 @@ sim2sim/
 ├── go2/             # main.py、baseline/、wtw/
 ├── xz1/             # him/、teacher/、wmp/
 ├── xz2/him/         # XZ2 HIM Robocon 部署
+├── xz2/supermimic_moe/ # XZ2 SuperMimic-MoE 部署与导出工具
 ├── tests/           # 部署回归测试
 └── assets/          # Robocon 场景
 ```
 
 新入口：`python -m sim2sim.go2.main`、`python -m sim2sim.xz1.him.main`、
 `python -m sim2sim.xz1.teacher.main`、`python -m sim2sim.xz1.wmp.main`。
-XZ2 入口为 `python -m sim2sim.xz2.him.main`。
+XZ2 HIM 入口为 `python -m sim2sim.xz2.him.main`。
+
+XZ2 SuperMimic-MoE + Robocon2027 场景和手柄/键盘启动见
+[XZ2 SuperMimic-MoE 操作说明](XZ2_SUPERMIMIC_MOE_ROBOCON.md)。入口为
+`python -m sim2sim.xz2.supermimic_moe.main`。
 旧入口保留为兼容转发，详见 [目录管理说明](../../../docs/框架目录管理说明.md)。
 
 

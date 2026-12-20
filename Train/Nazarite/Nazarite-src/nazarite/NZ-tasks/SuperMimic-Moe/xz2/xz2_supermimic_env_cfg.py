@@ -18,7 +18,6 @@ from nazarite.config.robot_config.xz2_cfg import (
     XZ2_BASE_BODY, XZ2_FOOT_GEOMS, get_xz2_cfg,
 )
 from .config.xz2_supermimic_config import XZ2SuperMimicCfg
-from .mdp.state_spec import FOOT_NAMES
 from .mdp.terrains import TerrainMap
 
 
@@ -51,6 +50,19 @@ def make_xz2_supermimic_env_cfg(
             ),
             secondary=ContactMatch(mode="body", pattern="terrain"),
             fields=("found", "force"), reduce="none", num_slots=1,
+            history_length=cfg.control.decimation,
+        ),
+        ContactSensorCfg(
+            name="self_collision",
+            primary=ContactMatch(
+                mode="subtree", pattern=XZ2_BASE_BODY, entity="robot"
+            ),
+            secondary=ContactMatch(
+                mode="subtree", pattern=XZ2_BASE_BODY, entity="robot"
+            ),
+            fields=("found", "force"),
+            reduce="maxforce",
+            num_slots=1,
             history_length=cfg.control.decimation,
         ),
     )

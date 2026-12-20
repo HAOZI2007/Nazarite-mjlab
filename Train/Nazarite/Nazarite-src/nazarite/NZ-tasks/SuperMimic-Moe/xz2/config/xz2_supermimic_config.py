@@ -196,31 +196,39 @@ class XZ2SuperMimicCfg(BaseConfig):
         enable_self_collision = True
 
     class init_state:
-        pos = [0.0, 0.0, 0.34]
+        # Match XZ2-HIM's calibrated 0.306 m standing pose.
+        pos = [0.0, 0.0, 0.306]
         default_joint = {
-            f"{leg}_{part}_joint": value
-            for leg in ("FL", "FR", "RR", "RL")
-            for part, value in (
-                ("hip", 0.0), ("thigh", 0.85), ("shank", -1.625)
-            )
+            "FL_hip_joint": 0.0,
+            "FL_thigh_joint": 0.97798,
+            "FL_shank_joint": -1.84901,
+            "FR_hip_joint": 0.0,
+            "FR_thigh_joint": 0.97798,
+            "FR_shank_joint": -1.83671,
+            "RR_hip_joint": 0.0,
+            "RR_thigh_joint": 0.97798,
+            "RR_shank_joint": -1.84941,
+            "RL_hip_joint": 0.0,
+            "RL_thigh_joint": 0.97798,
+            "RL_shank_joint": -1.84096,
         }
 
     class stance:
-        """Static compensation calibrated for the 0.34 m stance, in radians."""
+        """Static compensation calibrated for HIM's 0.306 m stance."""
 
         precompensation = {
-            "FL_hip_joint": -0.089,
-            "FL_thigh_joint": 0.009,
-            "FL_shank_joint": 0.169,
-            "FR_hip_joint": 0.073,
-            "FR_thigh_joint": 0.008,
-            "FR_shank_joint": 0.146,
-            "RR_hip_joint": 0.084,
-            "RR_thigh_joint": 0.010,
-            "RR_shank_joint": 0.161,
-            "RL_hip_joint": -0.081,
-            "RL_thigh_joint": 0.008,
-            "RL_shank_joint": 0.157,
+            "FL_hip_joint": -0.087352,
+            "FL_thigh_joint": 0.005355,
+            "FL_shank_joint": 0.188226,
+            "FR_hip_joint": 0.079653,
+            "FR_thigh_joint": 0.002688,
+            "FR_shank_joint": 0.172617,
+            "RR_hip_joint": 0.078949,
+            "RR_thigh_joint": 0.006271,
+            "RR_shank_joint": 0.175870,
+            "RL_hip_joint": -0.085212,
+            "RL_thigh_joint": 0.003527,
+            "RL_shank_joint": 0.185149,
         }
 
     class terrain:
@@ -231,8 +239,11 @@ class XZ2SuperMimicCfg(BaseConfig):
         patch_size_m = (8.0, 8.0)
         core_rows = 6
         num_cols = 20  # 参考值；MjLab课程模式按八种子地形实际生成八列。
-        # 坡度参数使用升高/水平距离表示，40度上限对应 tan(40°)。
-        slope_gradient_range = (0.10, math.tan(math.radians(40.0)))
+        # HIM 的实体梯形坡面参数。
+        slope_start_x = 1.6
+        slope_height_range = (0.06, 0.36)
+        slope_angle_range = (10.0, 20.0)
+        slope_deck_length = 0.8
         # 按难度从易到难插值，台阶面由 0.35 m 收窄到 0.25 m。
         stairs_step_width_range = (0.35, 0.25)
         outer_flat_width_m = 20.0
@@ -290,7 +301,7 @@ class XZ2SuperMimicCfg(BaseConfig):
         tracking_linear_frame = "body"
         tracking_linear_std = 0.5
         tracking_angular_std = 0.5
-        base_height_target = 0.34
+        base_height_target = 0.306
         base_height_x_range = (-0.2, 0.2)
         base_height_y_range = (-0.15, 0.15)
         undesired_contact_threshold = 110.0
@@ -302,6 +313,10 @@ class XZ2SuperMimicCfg(BaseConfig):
         stand_still_command_threshold = 1.0e-3
         fall_angle = math.radians(70)
         fall_softness_deg = 5.0
+        foot_command_threshold = 0.1
+        foot_stumble_horizontal_ratio = 5.0
+        leg_collision_force_threshold = 1.0
+        self_collision_force_threshold = 5.0
 
         class scales:
             track_linear_velocity = 2.0
@@ -319,4 +334,10 @@ class XZ2SuperMimicCfg(BaseConfig):
             feet_regulation = -0.05
             hip_pos_penalty_l1 = -0.05
             joint_pos_penalty_l1 = -0.01
+            foot_slip = -0.05
+            soft_landing = -1.0e-3
+            feet_stumble = -0.5
+            body_orientation_l2 = -0.5
+            leg_collision = -1.0
+            self_collision = -1.5
 

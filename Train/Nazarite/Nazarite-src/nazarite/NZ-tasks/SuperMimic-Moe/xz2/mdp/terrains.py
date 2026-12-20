@@ -25,7 +25,7 @@ from mjlab.terrains.terrain_generator import (
 from mjlab.terrains.terrain_generator import (
     TerrainGeometry as MjTerrainGeometry,
 )
-from nazarite.HIM.xz2.terrain import BoxHighWallTerrainCfg
+from nazarite.HIM.xz2.terrain import BoxHighWallTerrainCfg, BoxTrapezoidRampTerrainCfg
 
 
 @dataclass(kw_only=True)
@@ -113,22 +113,24 @@ def reference_generator(cfg) -> TerrainGeneratorCfg:
         difficulty_range=(0.0, 1.0),
         sub_terrains={
             "flat": terrain_gen.BoxFlatTerrainCfg(proportion=0.10),
-            "slope_up": terrain_gen.HfPyramidSlopedTerrainCfg(
+            # Use the same solid trapezoid ramp as XZ2-HIM.  The historical
+            # family names are kept so saved curriculum and tensorboard keys
+            # remain readable.
+            "slope_up": BoxTrapezoidRampTerrainCfg(
                 proportion=0.10,
-                slope_range=tuple(cfg.slope_gradient_range),
-                platform_width=2.5,
-                border_width=0.25,
-                horizontal_scale=0.1,
-                vertical_scale=0.005,
+                start_x=cfg.slope_start_x,
+                height_range=tuple(cfg.slope_height_range),
+                slope_angle_range=tuple(cfg.slope_angle_range),
+                deck_length=cfg.slope_deck_length,
+                spawn_x_fraction=0.075,
             ),
-            "slope_down": terrain_gen.HfPyramidSlopedTerrainCfg(
+            "slope_down": BoxTrapezoidRampTerrainCfg(
                 proportion=0.10,
-                slope_range=tuple(cfg.slope_gradient_range),
-                platform_width=2.5,
-                border_width=0.25,
-                horizontal_scale=0.1,
-                vertical_scale=0.005,
-                inverted=True,
+                start_x=cfg.slope_start_x,
+                height_range=tuple(cfg.slope_height_range),
+                slope_angle_range=tuple(cfg.slope_angle_range),
+                deck_length=cfg.slope_deck_length,
+                spawn_x_fraction=0.075,
             ),
             "stairs_up": XZ2PyramidStairsTerrainCfg(
                 proportion=0.15,
@@ -303,6 +305,7 @@ class TerrainGeometry:
             raise ValueError("Compiled model has no terrain collision geometry")
         bucket_count = self.rows * self.cols + 1
         boxes = [[] for _ in range(bucket_count)]
+        meshes = [[] for _ in range(bucket_count)]
         fields = [None] * bucket_count
         digest = hashlib.sha256()
         digest.update(
@@ -321,9 +324,12 @@ class TerrainGeometry:
             kind = model.geom_type[geom]
             position = data.geom_xpos[geom].copy()
             matrix = data.geom_xmat[geom].reshape(3, 3)
-            if not np.allclose(matrix, np.eye(3), atol=1e-6):
+            if kind != mujoco.mjtGeom.mjGEOM_MESH and not np.allclose(
+                matrix, np.eye(3), atol=1e-6
+            ):
                 raise ValueError(
-                    "Static terrain query only supports axis-aligned boxes and heightfields"
+                    "Static terrain query only supports axis-aligned boxes, "
+                    "heightfields, and terrain meshes"
                 )
             dimensions = model.geom_size[geom].copy()
             digest.update(np.asarray([kind], dtype=np.int64).tobytes())
@@ -362,6 +368,27 @@ class TerrainGeometry:
                         "Each terrain tile must contain at most one heightfield"
                     )
                 fields[bucket] = (position, field_size, nrow, ncol, heights)
+            elif kind == mujoco.mjtGeom.mjGEOM_MESH:
+                mesh_id = model.geom_dataid[geom]
+                vertex_start = model.mesh_vertadr[mesh_id]
+                vertex_count = model.mesh_vertnum[mesh_id]
+                face_start = model.mesh_faceadr[mesh_id]
+                face_count = model.mesh_facenum[mesh_id]
+                vertices = model.mesh_vert[
+                    vertex_start : vertex_start + vertex_count
+                ].copy()
+                vertices = vertices @ matrix.T + position
+                faces = model.mesh_face[face_start : face_start + face_count].copy()
+                lower, upper = vertices[:, :2].min(0), vertices[:, :2].max(0)
+                first = np.floor((lower + half + 1e-8) / terrain_map.size).astype(int)
+                last = np.floor((upper + half - 1e-8) / terrain_map.size).astype(int)
+                for row in range(max(0, first[0]), min(self.rows - 1, last[0]) + 1):
+                    for col in range(max(0, first[1]), min(self.cols - 1, last[1]) + 1):
+                        meshes[row * self.cols + col].append((vertices, faces))
+                if (lower < -half).any() or (upper > half).any():
+                    meshes[-1].append((vertices, faces))
+                digest.update(vertices.tobytes())
+                digest.update(faces.tobytes())
             else:
                 raise ValueError(f"Unsupported terrain collision geometry: {kind}")
         self.geometry_hash = digest.hexdigest()
@@ -373,6 +400,16 @@ class TerrainGeometry:
             if values:
                 box_data[bucket, : len(values)] = values
         self.boxes = torch.from_numpy(box_data).to(device)
+        self.meshes = [
+            [
+                (
+                    torch.from_numpy(vertices).to(device=device, dtype=torch.float64),
+                    torch.from_numpy(faces).to(device=device, dtype=torch.long),
+                )
+                for vertices, faces in values
+            ]
+            for values in meshes
+        ]
         max_samples = max(
             [entry[2] * entry[3] for entry in fields if entry is not None] + [4]
         )
@@ -435,6 +472,41 @@ class TerrainGeometry:
             )
             region = heights[y0:y1, x0:x1]
             region.copy_(torch.maximum(region, values.reshape(region.shape)))
+        for values in self.meshes:
+            for vertices, faces in values:
+                lower, upper = vertices[:, :2].amin(0), vertices[:, :2].amax(0)
+                x0 = int(torch.searchsorted(xs, lower[0]))
+                x1 = int(torch.searchsorted(xs, upper[0], right=True))
+                y0 = int(torch.searchsorted(ys, lower[1]))
+                y1 = int(torch.searchsorted(ys, upper[1], right=True))
+                if x0 >= x1 or y0 >= y1:
+                    continue
+                gx, gy = torch.meshgrid(xs[x0:x1], ys[y0:y1], indexing="xy")
+                region = heights[y0:y1, x0:x1]
+                for face in faces:
+                    triangle = vertices[face]
+                    x_a, y_a, z_a = triangle[0]
+                    x_b, y_b, z_b = triangle[1]
+                    x_c, y_c, z_c = triangle[2]
+                    denominator = (y_b - y_c) * (x_a - x_c) + (
+                        x_c - x_b
+                    ) * (y_a - y_c)
+                    if torch.abs(denominator) < 1e-12:
+                        continue
+                    weight_a = (
+                        (y_b - y_c) * (gx - x_c)
+                        + (x_c - x_b) * (gy - y_c)
+                    ) / denominator
+                    weight_b = (
+                        (y_c - y_a) * (gx - x_c)
+                        + (x_a - x_c) * (gy - y_c)
+                    ) / denominator
+                    weight_c = 1.0 - weight_a - weight_b
+                    inside = (weight_a >= 0) & (weight_b >= 0) & (weight_c >= 0)
+                    surface = weight_a * z_a + weight_b * z_b + weight_c * z_c
+                    region.copy_(
+                        torch.where(inside, torch.maximum(region, surface), region)
+                    )
         return torch.where(torch.isfinite(heights), heights, 0).float()
 
     def _field_heights(self, points, bucket):

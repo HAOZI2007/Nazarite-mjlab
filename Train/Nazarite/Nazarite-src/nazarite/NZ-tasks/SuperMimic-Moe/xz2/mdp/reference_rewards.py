@@ -4,13 +4,16 @@ import torch
 
 from .reference_state import (
     ANGULAR_BODY,
+    CONTACT_FOUND,
     FEET,
+    FOOT_CONTACT_FORCE,
     FOOT_VELOCITY_XY,
     JOINT_ACCELERATION,
     JOINT_OFFSET,
     JOINT_TORQUE,
     JOINT_VELOCITY,
     LEG_CONTACT_FORCE,
+    SELF_COLLISION_FORCE,
     body_vertical_velocity,
 )
 from .state_spec import (
@@ -54,6 +57,10 @@ def reference_reward_terms(task, state, action, next_state, failure):
         (lower - joint_position).clamp_min(0) + (joint_position - upper).clamp_min(0)
     ).sum(-1)
     leg_contact_force = physical[:, LEG_CONTACT_FORCE]
+    self_collision_force = physical[:, SELF_COLLISION_FORCE].squeeze(-1)
+    active_command = (
+        torch.linalg.vector_norm(command, dim=-1) > cfg.foot_command_threshold
+    )
 
     base_height = task.base_height_above_scan(next_state)
     feet_relative = physical[:, FEET].reshape(-1, 4, 3)
@@ -77,6 +84,37 @@ def reference_reward_terms(task, state, action, next_state, failure):
     non_hip = joint_error.reshape(-1, 4, 3)[..., 1:].reshape(-1, 8)
     joint_penalty = non_hip.abs().sum(-1) * joint_scale
 
+    foot_contact = physical[:, CONTACT_FOUND]
+    foot_force = physical[:, FOOT_CONTACT_FORCE].reshape(-1, 4, 3)
+    foot_slip = (
+        feet_speed_squared * (foot_contact > 0.5).to(feet_speed_squared.dtype)
+    ).sum(-1) * active_command
+    previous_contact = state.memory[:, 17:21]
+    current_contact = next_state.memory[:, 17:21]
+    contact_rise = (current_contact - previous_contact).clamp_min(0.0)
+    soft_landing = (
+        torch.linalg.vector_norm(foot_force, dim=-1) * contact_rise
+    ).sum(-1) * active_command
+    horizontal_force = torch.linalg.vector_norm(foot_force[..., :2], dim=-1)
+    vertical_force = foot_force[..., 2].abs()
+    feet_stumble = (
+        (
+            horizontal_force
+            > cfg.foot_stumble_horizontal_ratio * vertical_force.clamp_min(1.0)
+        )
+        .any(dim=-1)
+        .to(physical.dtype)
+    ) * active_command
+    body_orientation = physical[:, 1:3].square().sum(-1)
+    leg_collision = (
+        (leg_contact_force > cfg.leg_collision_force_threshold)
+        .any(dim=-1)
+        .to(physical.dtype)
+    )
+    self_collision = (
+        self_collision_force > cfg.self_collision_force_threshold
+    ).to(physical.dtype)
+
     return {
         "track_linear_velocity": torch.exp(-linear_error / cfg.tracking_linear_std**2),
         "track_angular_velocity": torch.exp(
@@ -97,4 +135,10 @@ def reference_reward_terms(task, state, action, next_state, failure):
         "feet_regulation": feet_regulation,
         "hip_pos_penalty_l1": hip_penalty,
         "joint_pos_penalty_l1": joint_penalty,
+        "foot_slip": foot_slip,
+        "soft_landing": soft_landing,
+        "feet_stumble": feet_stumble,
+        "body_orientation_l2": body_orientation,
+        "leg_collision": leg_collision,
+        "self_collision": self_collision,
     }

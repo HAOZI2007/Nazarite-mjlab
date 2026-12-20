@@ -22,7 +22,7 @@ from sim2sim.xz2.him.main import (
 
 
 def test_xz2_io_matches_robot_and_training_control_contract():
-    io = XZ2IO(SCENE, (0.0, 0.0, 0.30), 0.0)
+    io = XZ2IO(SCENE, (0.0, 0.0, 0.306), 0.0)
     assert io.model.nu == 12
     assert io.model.opt.timestep == pytest.approx(PHYSICS_DT)
     assert CONTROL_DT == pytest.approx(0.02)
@@ -30,7 +30,9 @@ def test_xz2_io_matches_robot_and_training_control_contract():
     np.testing.assert_allclose(io.get_joint_pos(), DEFAULT_Q)
     np.testing.assert_allclose(io.data.ctrl[io.ctrl_ids], ACTION_OFFSET)
     np.testing.assert_allclose(io.model.dof_armature[io.qvel_ids], 0.025392063)
-    np.testing.assert_allclose(io.model.actuator_gainprm[:, 0], [32, 32, 35] * 4)
+    np.testing.assert_allclose(
+        io.model.actuator_gainprm[:, 0], [32.5, 32.5, 35.5] * 4
+    )
     np.testing.assert_allclose(io.model.actuator_biasprm[:, 2], [-1.9, -1.9, -1.8] * 4)
     np.testing.assert_allclose(io.model.actuator_forcerange, [[-31.7, 31.7]] * 12)
     assert io.model.opt.integrator == mujoco.mjtIntegrator.mjINT_IMPLICITFAST
@@ -40,13 +42,19 @@ def test_xz2_io_matches_robot_and_training_control_contract():
     offsets = config["actions"]["joint_pos"]["offset"]
     expected = np.array([float(offsets[name]) for name in JOINT_NAMES])
     np.testing.assert_allclose(ACTION_OFFSET, expected, atol=1e-7, rtol=0)
+    joints = config["scene"]["entities"]["robot"]["init_state"]["joint_pos"]
+    expected_default = np.array([float(joints[name]) for name in JOINT_NAMES])
+    np.testing.assert_allclose(DEFAULT_Q, expected_default, atol=1e-7, rtol=0)
+    assert float(config["scene"]["entities"]["robot"]["init_state"]["pos"][2]) == pytest.approx(
+        0.306
+    )
     np.testing.assert_array_equal(ACTION_SCALE, 0.25)
 
     obs = HIMObservationBuilder().build(io, np.zeros(3), np.zeros(12))
     assert obs.shape == (282,)
     assert np.isfinite(obs).all()
     io.reset()
-    np.testing.assert_allclose(io.data.qpos[:3], [0.0, 0.0, 0.30])
+    np.testing.assert_allclose(io.data.qpos[:3], [0.0, 0.0, 0.306])
     np.testing.assert_allclose(io.data.ctrl[io.ctrl_ids], ACTION_OFFSET)
 
 

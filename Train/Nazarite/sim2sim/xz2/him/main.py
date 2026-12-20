@@ -20,8 +20,8 @@ from sim2sim.shared.him.policy import HIMPolicy
 from sim2sim.shared.keyboard import KeyboardController
 from sim2sim.shared.mujoco_io import MuJoCoIO
 
-RUN = ROOT / "logs/rsl_rl/xz2_him_complex/2026-12-03_09-18-08"
-DEFAULT_POLICY = RUN / "model_55000.pt"
+RUN = ROOT / "logs/rsl_rl/xz2_him_complex/2026-12-17_18-51-21"
+DEFAULT_POLICY = RUN / "model_86000.pt"
 SCENE = ROOT / "sim2sim/assets/Robocon2027.xml"
 ROBOT = ROOT / "MJCF-Manager/Robots/XZ2/xmls/xz2.xml"
 JOINT_NAMES = [
@@ -32,34 +32,34 @@ JOINT_NAMES = [
 DEFAULT_Q = np.array(
     [
         0.0,
-        0.83,
-        -1.870267263455,
+        0.97798,
+        -1.84901,
         0.0,
-        0.83,
-        -1.860488595511,
+        0.97798,
+        -1.83671,
         0.0,
-        0.83,
-        -1.870598527538,
+        0.97798,
+        -1.84941,
         0.0,
-        0.83,
-        -1.863542117261,
+        0.97798,
+        -1.84096,
     ],
     dtype=np.float32,
 )
 ACTION_OFFSET = np.array(
     [
-        -0.066957437578,
-        0.880751789357,
-        -1.692537785126,
-        0.060081162942,
-        0.875471521754,
-        -1.697924881535,
-        0.098187854623,
-        0.893904722456,
-        -1.629242204330,
-        -0.105409922940,
-        0.894866150910,
-        -1.609566600224,
+        -0.087352,
+        0.983335,
+        -1.660784,
+        0.079653,
+        0.980668,
+        -1.664093,
+        0.078949,
+        0.984251,
+        -1.673540,
+        -0.085212,
+        0.981507,
+        -1.655811,
     ],
     dtype=np.float32,
 )
@@ -83,7 +83,7 @@ class XZ2IO(MuJoCoIO):
             joint = robot.joint(name)
             joint.armature = 0.025392063
             shank = "shank" in name
-            kp = 35.0 if shank else 32.0
+            kp = 35.5 if shank else 32.5
             actuator = robot.add_actuator(name=f"{name}_position", target=name)
             actuator.trntype = mujoco.mjtTrn.mjTRN_JOINT
             actuator.gaintype = mujoco.mjtGain.mjGAIN_FIXED
@@ -166,7 +166,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--vx", type=float, default=0.0)
     parser.add_argument("--vy", type=float, default=0.0)
     parser.add_argument("--yaw", type=float, default=0.0)
-    parser.add_argument("--spawn", type=float, nargs=3, default=(0.0, 0.0, 0.30))
+    parser.add_argument("--spawn", type=float, nargs=3, default=(0.0, 0.0, 0.306))
     parser.add_argument("--spawn-yaw", type=float, default=0.0)
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--duration", type=float, default=0.0)
@@ -202,7 +202,7 @@ def main() -> None:
     print(f"[XZ2 HIM] policy: {args.policy}")
     print(f"[XZ2 HIM] scene: {args.scene}")
     print(
-        f"[XZ2 HIM] 282 observations, FL/FR/RR/RL, "
+        f"[XZ2 HIM] 282 observations (47 x 6), FL/FR/RR/RL, "
         f"50 Hz control / {1 / PHYSICS_DT:g} Hz physics"
     )
     try:

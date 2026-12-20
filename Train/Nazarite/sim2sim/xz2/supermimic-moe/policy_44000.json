@@ -1,0 +1,195 @@
+{
+  "source_network_precision": "bf16",
+  "algorithm": "moe_history_encoder",
+  "inference_action": "deterministic_mean",
+  "input_shape": [
+    null,
+    225
+  ],
+  "observation_dim": 45,
+  "history_length": 5,
+  "observation_layout": [
+    {
+      "name": "base_angular_velocity_body",
+      "width": 3
+    },
+    {
+      "name": "projected_gravity_body",
+      "width": 3
+    },
+    {
+      "name": "velocity_command_body_xy_world_yaw",
+      "width": 3
+    },
+    {
+      "name": "joint_position_offset_with_encoder_bias",
+      "width": 12
+    },
+    {
+      "name": "joint_velocity",
+      "width": 12
+    },
+    {
+      "name": "previous_unscaled_action",
+      "width": 12
+    }
+  ],
+  "joint_names": [
+    "FL_hip_joint",
+    "FL_thigh_joint",
+    "FL_shank_joint",
+    "FR_hip_joint",
+    "FR_thigh_joint",
+    "FR_shank_joint",
+    "RR_hip_joint",
+    "RR_thigh_joint",
+    "RR_shank_joint",
+    "RL_hip_joint",
+    "RL_thigh_joint",
+    "RL_shank_joint"
+  ],
+  "action_joint_names": [
+    "FL_hip_joint",
+    "FL_thigh_joint",
+    "FL_shank_joint",
+    "FR_hip_joint",
+    "FR_thigh_joint",
+    "FR_shank_joint",
+    "RR_hip_joint",
+    "RR_thigh_joint",
+    "RR_shank_joint",
+    "RL_hip_joint",
+    "RL_thigh_joint",
+    "RL_shank_joint"
+  ],
+  "default_joint_positions": [
+    0.0,
+    0.85,
+    -1.625,
+    0.0,
+    0.85,
+    -1.625,
+    0.0,
+    0.85,
+    -1.625,
+    0.0,
+    0.85,
+    -1.625
+  ],
+  "stance_precompensation": [
+    -0.089,
+    0.009,
+    0.169,
+    0.073,
+    0.008,
+    0.146,
+    0.084,
+    0.01,
+    0.161,
+    -0.081,
+    0.008,
+    0.157
+  ],
+  "action_scales": [
+    0.25,
+    0.25,
+    0.25,
+    0.25,
+    0.25,
+    0.25,
+    0.25,
+    0.25,
+    0.25,
+    0.25,
+    0.25,
+    0.25
+  ],
+  "joint_target_formula": "default_joint_positions + stance_precompensation + actions * action_scales",
+  "joint_target_coordinate": "encoder",
+  "simulation_physical_target_formula": "default_joint_positions + stance_precompensation + actions * action_scales",
+  "control_dt_seconds": 0.02,
+  "command_frame": "body_xy_world_yaw",
+  "observation_semantics": "blind_proprioception_and_body_xy_world_yaw_command",
+  "history_encoder": {
+    "type": "mixture_of_experts",
+    "input": "blind_observation_history",
+    "latent_dim": 32,
+    "velocity_dim": 3,
+    "encoded_dim": 35,
+    "latent_normalization": "l2_after_mixture",
+    "velocity_normalization": "none",
+    "experts": 8,
+    "gate": "softmax_over_experts",
+    "current_frame_fused_with_latent": true
+  },
+  "actor_input_dim": 80,
+  "actor_input_order": "latent_body_velocity_current_frame",
+  "velocity_input": "estimated_current_body_linear_velocity",
+  "velocity_estimation": {
+    "dimension": 3,
+    "frame": "body",
+    "time": "current",
+    "units": "m/s",
+    "components": [
+      "vx",
+      "vy",
+      "vz"
+    ],
+    "supervision": "same_time_real_state_mse"
+  },
+  "gait_phase": {
+    "observed": false,
+    "columns": [],
+    "clock": "episode_elapsed_time",
+    "period_seconds": null,
+    "phase_formula": "(round(episode_elapsed_time / control_dt) % (period / control_dt)) / (period / control_dt)",
+    "feature_order": [
+      "sin(2*pi*phase)",
+      "cos(2*pi*phase)"
+    ],
+    "command_magnitude_formula": "l2(command[:2]) + abs(command[2])",
+    "moving_condition": "command_magnitude > standing_command_threshold",
+    "standing_command_threshold": null,
+    "standing_features": "zero"
+  },
+  "reference_commit": "d9eee9b3f248e5300e636c433255db2c1c3e086a",
+  "format": "supermimic_moe_velocity_policy_v1",
+  "iteration": 44000,
+  "input_name": "obs_history",
+  "output_name": "actions",
+  "dtype": "float32",
+  "export_network_precision": "fp32",
+  "output_shape": [
+    null,
+    12
+  ],
+  "history_order": "frame_major_oldest_first",
+  "history_reset": "repeat_initial_frame",
+  "normalization": {
+    "statistics_in_graph": true,
+    "split": "history_and_current_frame",
+    "formula": "clamp((x-mean)/(sqrt(var)+1e-6),-10,10)"
+  },
+  "action_semantics": "unscaled_joint_position_offsets",
+  "action_transform": "identity",
+  "encoder": {
+    "type": "moe",
+    "experts": 8,
+    "latent_dim": 32,
+    "velocity_dim": 3,
+    "output_dim": 35,
+    "gate_input": "normalized_history",
+    "latent_normalization": "l2_after_mixture",
+    "velocity": {
+      "frame": "body",
+      "components": [
+        "vx",
+        "vy",
+        "vz"
+      ],
+      "units": "m/s",
+      "time": "current",
+      "normalization": "none"
+    }
+  }
+}

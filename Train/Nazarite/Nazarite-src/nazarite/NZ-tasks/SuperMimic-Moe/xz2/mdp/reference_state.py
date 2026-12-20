@@ -23,8 +23,9 @@ FOOT_CONTACT_FORCE = slice(97, 109)
 JOINT_TORQUE = slice(109, 121)
 LEG_CONTACT_FORCE = slice(121, 129)  # 8个大腿／小腿碰撞体逐体记录。
 ANGULAR_MOMENTUM = slice(129, 132)  # heading系角动量；平方和与来源world系严格等价。
-AUXILIARY = slice(73, 132)
-PHYSICAL_DIM = 132
+SELF_COLLISION_FORCE = slice(132, 133)
+AUXILIARY = slice(73, 133)
+PHYSICAL_DIM = 133
 # 残差网络布局：位置／旋转修正、速度增量、关节修正／速度增量，共36维；随后是独立辅助量。
 GENERALIZED_DELTA_DIM = 36
 MODEL_CONTACT = slice(48, 52)
