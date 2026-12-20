@@ -230,7 +230,11 @@ class XZ2SuperMimicCfg(BaseConfig):
         seed = None
         patch_size_m = (8.0, 8.0)
         core_rows = 6
-        num_cols = 20  # 沿用参考配置；MjLab课程模式按十种子地形实际生成十列。
+        num_cols = 20  # 参考值；MjLab课程模式按八种子地形实际生成八列。
+        # 坡度参数使用升高/水平距离表示，40度上限对应 tan(40°)。
+        slope_gradient_range = (0.10, math.tan(math.radians(40.0)))
+        # 按难度从易到难插值，台阶面由 0.35 m 收窄到 0.25 m。
+        stairs_step_width_range = (0.35, 0.25)
         outer_flat_width_m = 20.0
         max_init_level = 0
         curriculum = True
@@ -241,7 +245,7 @@ class XZ2SuperMimicCfg(BaseConfig):
         scan_resolution_m = 0.12
 
     class domain_randomization:
-        """创建环境时固定分配物理参数，沿用 XZ2 HIM 的随机化范围。"""
+        """创建环境时固定分配物理参数，并按HIM周期施加速度扰动。"""
 
         enabled = True
         friction_range = (0.3, 1.6)
@@ -250,6 +254,15 @@ class XZ2SuperMimicCfg(BaseConfig):
         pd_gain_range = (0.9, 1.1)
         effort_limit_range = (0.9, 1.1)
         inertia_mass_scale_range = (0.8, 1.2)
+        push_interval_s = (5.0, 6.0)
+        push_velocity_range = {
+            "x": (-0.5, 0.5),
+            "y": (-0.5, 0.5),
+            "z": (-0.4, 0.4),
+            "roll": (-0.52, 0.52),
+            "pitch": (-0.52, 0.52),
+            "yaw": (-0.78, 0.78),
+        }
 
     class commands:
         """HIM采样及heading反馈；新奖励评价body平移与world yaw。"""

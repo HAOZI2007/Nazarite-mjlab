@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import mujoco
 import numpy as np
@@ -26,6 +26,40 @@ from mjlab.terrains.terrain_generator import (
     TerrainGeometry as MjTerrainGeometry,
 )
 from nazarite.HIM.xz2.terrain import BoxHighWallTerrainCfg
+
+
+@dataclass(kw_only=True)
+class XZ2PyramidStairsTerrainCfg(terrain_gen.BoxPyramidStairsTerrainCfg):
+    """Pyramid stairs whose tread width follows the terrain difficulty."""
+
+    step_width_range: tuple[float, float] = (0.35, 0.25)
+
+    def function(self, difficulty, spec, rng):
+        step_width = self.step_width_range[0] + difficulty * (
+            self.step_width_range[1] - self.step_width_range[0]
+        )
+        config = replace(self, step_width=step_width)
+        return terrain_gen.BoxPyramidStairsTerrainCfg.function(
+            config, difficulty, spec, rng
+        )
+
+
+@dataclass(kw_only=True)
+class XZ2InvertedPyramidStairsTerrainCfg(
+    terrain_gen.BoxInvertedPyramidStairsTerrainCfg
+):
+    """Inverted pyramid stairs with difficulty-dependent tread width."""
+
+    step_width_range: tuple[float, float] = (0.35, 0.25)
+
+    def function(self, difficulty, spec, rng):
+        step_width = self.step_width_range[0] + difficulty * (
+            self.step_width_range[1] - self.step_width_range[0]
+        )
+        config = replace(self, step_width=step_width)
+        return terrain_gen.BoxInvertedPyramidStairsTerrainCfg.function(
+            config, difficulty, spec, rng
+        )
 
 
 @dataclass(kw_only=True)
@@ -81,7 +115,7 @@ def reference_generator(cfg) -> TerrainGeneratorCfg:
             "flat": terrain_gen.BoxFlatTerrainCfg(proportion=0.10),
             "slope_up": terrain_gen.HfPyramidSlopedTerrainCfg(
                 proportion=0.10,
-                slope_range=(0.10, 0.568),
+                slope_range=tuple(cfg.slope_gradient_range),
                 platform_width=2.5,
                 border_width=0.25,
                 horizontal_scale=0.1,
@@ -89,24 +123,26 @@ def reference_generator(cfg) -> TerrainGeneratorCfg:
             ),
             "slope_down": terrain_gen.HfPyramidSlopedTerrainCfg(
                 proportion=0.10,
-                slope_range=(0.10, 0.568),
+                slope_range=tuple(cfg.slope_gradient_range),
                 platform_width=2.5,
                 border_width=0.25,
                 horizontal_scale=0.1,
                 vertical_scale=0.005,
                 inverted=True,
             ),
-            "stairs_up": terrain_gen.BoxPyramidStairsTerrainCfg(
+            "stairs_up": XZ2PyramidStairsTerrainCfg(
                 proportion=0.15,
                 step_height_range=(0.03, 0.20),
                 step_width=0.35,
+                step_width_range=tuple(cfg.stairs_step_width_range),
                 platform_width=2.5,
                 border_width=stair_border,
             ),
-            "stairs_down": terrain_gen.BoxInvertedPyramidStairsTerrainCfg(
+            "stairs_down": XZ2InvertedPyramidStairsTerrainCfg(
                 proportion=0.15,
                 step_height_range=(0.03, 0.20),
                 step_width=0.35,
+                step_width_range=tuple(cfg.stairs_step_width_range),
                 platform_width=2.5,
                 border_width=stair_border,
             ),

@@ -29,6 +29,10 @@ def _make_env_cfg(play, cfg, mode, terrain_map=None) -> ManagerBasedRlEnvCfg:
     env_cfg = make_xz2_supermimic_env_cfg(resolved, terrain_map=terrain_map)
     if play:
         del env_cfg.terminations["time_out"]
+        # ``push_robot`` is only registered when domain randomization is
+        # enabled.  Playback can also be requested with randomization off, so
+        # removing the optional event must be idempotent.
+        env_cfg.events.pop("push_robot", None)
     return env_cfg
 
 

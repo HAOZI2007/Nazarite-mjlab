@@ -92,6 +92,9 @@ class XZ2ReferenceTaskModel:
         self.default_joint_pos = torch.as_tensor(
             default_joint_pos, device=self.device, dtype=torch.float32
         ).clone()
+        self.stance_offset = self.default_joint_pos.new_tensor(
+            tuple(self.cfg.stance.precompensation[name] for name in JOINT_NAMES)
+        )
         self.joint_limits = torch.as_tensor(
             joint_limits, device=self.device, dtype=torch.float32
         ).clone()

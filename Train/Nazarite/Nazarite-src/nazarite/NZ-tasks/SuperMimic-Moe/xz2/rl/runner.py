@@ -72,6 +72,15 @@ class XZ2SuperMimicRunner(SuperMimicRunner):
                 metrics["Episode_Reward/" + name.removeprefix("episode_reward/")] = (
                     value
                 )
+            elif name.startswith("terrain_success/"):
+                family = name.removeprefix("terrain_success/")
+                metrics[f"TerrainSuccess/{family}"] = value
+            elif name.startswith("terrain_level/"):
+                family = name.removeprefix("terrain_level/")
+                metrics[f"TerrainLevel/{family}"] = value
+            elif name.startswith("terrain_traversal_success/"):
+                family = name.removeprefix("terrain_traversal_success/")
+                metrics[f"TerrainTraversalSuccess/{family}"] = value
             else:
                 metrics[f"task/{name}"] = value
         if self.driver is not None or self.expert is not None:
@@ -99,8 +108,19 @@ class XZ2SuperMimicRunner(SuperMimicRunner):
                 "action_rms",
                 "base_height",
                 "fast_yaw",
+                "standing_fraction",
+                "standing_vx",
+                "standing_vy",
+                "standing_yaw_rate",
+                "standing_left_load",
+                "standing_right_load",
+                "standing_load_imbalance",
             )
         )
+        for family in self.env.map.family_names:
+            columns[f"TerrainSuccess/{family}"] = scalar
+            columns[f"TerrainTraversalSuccess/{family}"] = scalar
+            columns[f"TerrainLevel/{family}"] = scalar
         return columns
 
     def _override_actions(self, action, history, observation):

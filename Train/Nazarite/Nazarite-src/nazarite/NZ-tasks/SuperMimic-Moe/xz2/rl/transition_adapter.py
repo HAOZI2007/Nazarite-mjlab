@@ -351,7 +351,9 @@ class XZ2TransitionAdapter:
         # reset写入内部副本，外部final和此前next_state保持独立。
         self._state = final.detached_clone()
         done_ids = (terminated | truncated).nonzero().flatten()
-        self.terrain_curriculum.update(self.raw_env, done_ids, before.command)
+        self.terrain_curriculum.update(
+            self.raw_env, done_ids, before.command, terminated
+        )
         self.terrain_curriculum.advance(
             before.command, self.robot.data.heading_w, self.step_dt
         )
@@ -364,9 +366,45 @@ class XZ2TransitionAdapter:
                 / self.cfg.env.episode_length_s
                 for name in self._reward_names
             }
+            family_ids = self.terrain_curriculum.family_ids[done_ids]
+            survived = (~terminated[done_ids]).to(torch.float32)
+            traversed = self.terrain_curriculum.last_success[done_ids].to(torch.float32)
+            levels = self.terrain_curriculum.levels[done_ids].to(torch.float32)
+            for family_id, family_name in enumerate(self.map.family_names):
+                selected = family_ids == family_id
+                if selected.any():
+                    episode_metrics[f"terrain_success/{family_name}"] = survived[
+                        selected
+                    ].mean()
+                    episode_metrics[
+                        f"terrain_traversal_success/{family_name}"
+                    ] = traversed[selected].mean()
+                    episode_metrics[f"terrain_level/{family_name}"] = levels[
+                        selected
+                    ].mean()
             self._reset_rows(done_ids)
         self.last_metrics = metrics
         self.last_metrics.update(episode_metrics)
+        standing = (
+            before.command[:, :2].norm(dim=-1) + before.command[:, 2].abs()
+            <= self.cfg.reward.stand_still_command_threshold
+        )
+        tracking = self.task.tracking_velocity(final)
+        standing_count = standing.sum().clamp_min(1)
+        foot_force_z = self.raw_env.scene["feet_ground_contact"].data.force[..., 2].abs()
+        total_load = foot_force_z.sum(dim=-1).clamp_min(1.0e-6)
+        left_load = foot_force_z[:, (0, 3)].sum(dim=-1) / total_load
+        right_load = foot_force_z[:, (1, 2)].sum(dim=-1) / total_load
+        self.last_metrics.update(
+            standing_fraction=standing.float().mean(),
+            standing_vx=(tracking[:, 0].abs() * standing).sum() / standing_count,
+            standing_vy=(tracking[:, 1].abs() * standing).sum() / standing_count,
+            standing_yaw_rate=(tracking[:, 2].abs() * standing).sum() / standing_count,
+            standing_left_load=(left_load * standing).sum() / standing_count,
+            standing_right_load=(right_load * standing).sum() / standing_count,
+            standing_load_imbalance=((left_load - right_load).abs() * standing).sum()
+            / standing_count,
+        )
         self.last_metrics.update(
             terrain_level=self.terrain_curriculum.levels.float().mean(),
             command_stage_iteration=float(self.command_curriculum.iteration),

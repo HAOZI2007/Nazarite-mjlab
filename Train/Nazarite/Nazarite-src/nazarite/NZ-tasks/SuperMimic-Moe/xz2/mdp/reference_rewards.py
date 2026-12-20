@@ -67,10 +67,14 @@ def reference_reward_terms(task, state, action, next_state, failure):
 
     stand_hip = torch.linalg.vector_norm(command[:, 1:3], dim=-1) < 1.0e-3
     stand_all = torch.linalg.vector_norm(command, dim=-1) < 1.0e-3
+    standing_error = physical[:, JOINT_OFFSET] - task.stance_offset
+    joint_error = torch.where(
+        (stand_all & flat)[:, None], standing_error, physical[:, JOINT_OFFSET]
+    )
     hip_scale = torch.where(stand_hip & flat, 10.0, 1.0)
     joint_scale = torch.where(stand_all & flat, 10.0, 1.0)
-    hip_penalty = physical[:, JOINT_OFFSET][:, ::3].abs().sum(-1) * hip_scale
-    non_hip = physical[:, JOINT_OFFSET].reshape(-1, 4, 3)[..., 1:].reshape(-1, 8)
+    hip_penalty = joint_error[:, ::3].abs().sum(-1) * hip_scale
+    non_hip = joint_error.reshape(-1, 4, 3)[..., 1:].reshape(-1, 8)
     joint_penalty = non_hip.abs().sum(-1) * joint_scale
 
     return {

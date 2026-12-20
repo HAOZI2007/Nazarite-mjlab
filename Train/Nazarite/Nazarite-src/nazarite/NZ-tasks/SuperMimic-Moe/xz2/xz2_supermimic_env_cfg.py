@@ -90,6 +90,17 @@ def make_xz2_supermimic_env_cfg(
         ),
     }
     if cfg.domain_randomization.enabled:
+        events["push_robot"] = EventTermCfg(
+            func=envs_mdp.push_by_setting_velocity,
+            mode="interval",
+            interval_range_s=tuple(cfg.domain_randomization.push_interval_s),
+            params={
+                "velocity_range": deepcopy(
+                    cfg.domain_randomization.push_velocity_range
+                )
+            },
+        )
+    if cfg.domain_randomization.enabled:
         domain = cfg.domain_randomization
         events["foot_friction"] = EventTermCfg(
             func=envs_mdp.dr.geom_friction, mode="startup", params={
