@@ -23,7 +23,7 @@ ESTIMATOR_TERMS = (
     "projected_gravity",
     "command",
     "phase",
-    "joint_pos",
+    "joint_pos", 
     "joint_vel",
     "actions",
     "base_lin_vel",

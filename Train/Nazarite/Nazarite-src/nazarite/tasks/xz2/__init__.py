@@ -4,6 +4,7 @@ from mjlab.tasks.registry import register_mjlab_task
 from nazarite.HIM.xz2.env_cfg import Nazarite_HIM_Complex_Terrain_XZ2
 from nazarite.HIM.xz2.rl_cfg import xz2_him_runner_cfg
 from nazarite.HIM.common.rl.runner import HIMOnPolicyRunner
+from .supermimic import XZ2_SUPERMIMIC_TASKS, get_xz2_supermimic_mode
 
 register_mjlab_task(
     task_id="Nazarite-HIM-Complex-Terrain-XZ2",
@@ -12,3 +13,5 @@ register_mjlab_task(
     rl_cfg=xz2_him_runner_cfg(),
     runner_cls=HIMOnPolicyRunner,
 )
+
+__all__ = ["XZ2_SUPERMIMIC_TASKS", "get_xz2_supermimic_mode"]

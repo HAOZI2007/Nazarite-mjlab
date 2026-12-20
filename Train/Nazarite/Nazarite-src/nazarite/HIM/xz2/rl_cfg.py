@@ -84,7 +84,10 @@ def xz2_him_runner_cfg(
         estimator_obs_groups=("estimator",),
         estimator_target_slices=((0, 6), (9, 47), (47, 50)),
         estimator_velocity_slice=(47, 50),
+        learning_rate=5e-4,
         entropy_coef=0.01,
+        max_grad_norm=1.0,
+
     )
     return RslRlHimRunnerCfg(
         actor=actor,
@@ -93,6 +96,7 @@ def xz2_him_runner_cfg(
         obs_groups={"actor": ("actor",), "critic": ("critic",)},
         logger="tensorboard",
         experiment_name=experiment_name,
+        num_steps_per_env=100,
     )
 
 

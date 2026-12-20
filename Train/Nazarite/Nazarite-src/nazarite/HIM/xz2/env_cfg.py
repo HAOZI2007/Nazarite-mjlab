@@ -58,7 +58,6 @@ from nazarite.HIM.xz2.obstacles import (
     XZ2SingleBeamTerrainCfg,
     XZ2TireArrayTerrainCfg,
 )
-from nazarite.HIM.xz2.real2sim import apply_identified_xz2_parameters
 from nazarite.HIM.xz2.terminal_observations import (
     configure_estimator_observations,
 )
@@ -161,14 +160,17 @@ def _standing_servo_targets() -> dict[str, float]:
 
 
 XZ2_HIM_STANCE_TARGET = _standing_servo_targets()
-# The base HIM task keeps its six locomotion terrain types. WMP courses
+# The base HIM task keeps its locomotion terrain types. WMP courses
 # below have a separate configuration and are selected only by the teacher.
 # Difficulty climbs along ten rows; the last row reaches the 300 mm wall.
 XZ2_HIM_TERRAIN_PATCH = (8.0, 8.0)
 XZ2_HIM_TERRAIN_ROWS = 10
 # Keep competition-width exposure even after narrow terrain becomes easy.
 XZ2_HIM_NARROW_WIDTH_RANGE = (0.8, 0.8)
-XZ2_HIM_NARROW_SAMPLING_MINIMUMS = {"narrow_stairs": 0.15}
+XZ2_HIM_NARROW_SAMPLING_MINIMUMS = {
+    "narrow_stairs": 0.15,
+    "narrow_ramp": 0.10,
+}
 XZ2_HIM_HIP_OUTWARD_ALLOWANCE = 0.15
 XZ2_HIM_HIP_INWARD_ALLOWANCE = 0.15
 XZ2_HIM_HIP_SOFT_GAIN = 6.0
@@ -271,11 +273,11 @@ XZ2_HIM_COMPLEX_TERRAINS_CFG = TerrainGeneratorCfg(
     border_width=25.0,
     sub_terrains={
         "flat": terrain_gen.BoxFlatTerrainCfg(
-            proportion=0.1111111111111111,
+            proportion=0.10,
             size=XZ2_HIM_TERRAIN_PATCH,
         ),
         "pyramid_stairs": terrain_gen.BoxPyramidStairsTerrainCfg(
-            proportion=0.16666666666666666,
+            proportion=0.15,
             size=XZ2_HIM_TERRAIN_PATCH,
             step_height_range=(0.03, 0.20),
             step_width=XZ2_HIM_STAIR_WIDTH,
@@ -283,7 +285,7 @@ XZ2_HIM_COMPLEX_TERRAINS_CFG = TerrainGeneratorCfg(
             border_width=XZ2_HIM_STAIR_BORDER_WIDTH,
         ),
         "random_grid": terrain_gen.BoxRandomGridTerrainCfg(
-            proportion=0.2777777777777778,
+            proportion=0.25,
             size=XZ2_HIM_TERRAIN_PATCH,
             grid_width=XZ2_HIM_GRID_CELL,
             grid_height_range=(0.0, XZ2_HIM_GRID_MAX_HEIGHT),
@@ -295,7 +297,7 @@ XZ2_HIM_COMPLEX_TERRAINS_CFG = TerrainGeneratorCfg(
             border_width=0.25,
         ),
         "trapezoid_ramp": BoxTrapezoidRampTerrainCfg(
-            proportion=0.1111111111111111,
+            proportion=0.10,
             size=XZ2_HIM_TERRAIN_PATCH,
             start_x=1.6,
             height_range=(0.06, 0.36),
@@ -304,23 +306,31 @@ XZ2_HIM_COMPLEX_TERRAINS_CFG = TerrainGeneratorCfg(
             spawn_x_fraction=0.075,
         ),
         "high_wall": BoxHighWallTerrainCfg(
-            proportion=0.16666666666666666,
+            proportion=0.15,
             size=XZ2_HIM_TERRAIN_PATCH,
             wall_height_range=(0.05, 0.30),
             wall_thickness=0.08,
         ),
         "narrow_stairs": BoxNarrowStairsTerrainCfg(
-            proportion=0.16666666666666666,
+            proportion=0.15,
             size=XZ2_HIM_TERRAIN_PATCH,
             step_height_range=(0.03, 0.20),
             width_range=XZ2_HIM_NARROW_WIDTH_RANGE,
+        ),
+        "narrow_ramp": BoxTrapezoidRampTerrainCfg(
+            proportion=0.10,
+            size=XZ2_HIM_TERRAIN_PATCH,
+            width_range=XZ2_HIM_NARROW_WIDTH_RANGE,
+            height_range=(0.06, 0.36),
+            slope_angle_range=(10.0, 20.0),
+            deck_length=0.8,
         ),
     },
 )
 
 
 def Nazarite_HIM_Complex_Terrain_XZ2(play: bool = False) -> ManagerBasedRlEnvCfg:
-    """Create the six-terrain XZ2 HIM foundation locomotion task."""
+    """Create the seven-terrain XZ2 HIM foundation locomotion task."""
     return _build_xz2_env(play, XZ2_HIM_COMPLEX_TERRAINS_CFG)
 
 
@@ -440,7 +450,6 @@ def _build_xz2_env(
         ),
         "joint_pos": ObservationTermCfg(
             func=envs_mdp.joint_pos_rel,
-            params={"biased": True},
             noise=Unoise(n_min=-0.01, n_max=0.01),
         ),
         "joint_vel": ObservationTermCfg(
@@ -748,14 +757,6 @@ def _build_xz2_env(
         "joint_torques_l2": RewardTermCfg(
             func=envs_mdp.joint_torques_l2, weight=-2.0e-5
         ),
-        # Positive mechanical power is an energy-use proxy. The current XZ2
-        # model does not include motor winding resistance/current parameters,
-        # so this term does not claim to estimate electrical copper losses.
-        "mechanical_power": RewardTermCfg(
-            func=envs_mdp.electrical_power_cost,
-            weight=-1.0e-5,
-            params={"asset_cfg": SceneEntityCfg("robot", joint_names=".*")},
-        ),
         "hip_pos": RewardTermCfg(
             func=him_course.xz2_hip_position_cost,
             weight=-0.05,
@@ -1002,6 +1003,7 @@ def _build_xz2_env(
                         "trapezoid_ramp",
                         "high_wall",
                         "narrow_stairs",
+                        "narrow_ramp",
                     )
                 ),
                 "sparse_success_distance_scale": 0.5,
@@ -1198,7 +1200,6 @@ def _build_xz2_env(
         auto_reset=True,
     )
     configure_estimator_observations(cfg, play=play)
-    apply_identified_xz2_parameters(cfg, randomize=not play)
     if play:
         terrain_cfg = cfg.scene.terrain
         assert terrain_cfg is not None
@@ -1209,16 +1210,6 @@ def _build_xz2_env(
         cfg.auto_reset = True
         cfg.observations["actor"].enable_corruption = False
         cfg.events.pop("push_robot", None)
-        # Play is a deterministic check of the fitted plant. Preserve the
-        # identified actuator parameters while removing unrelated training DR.
-        for event_name in (
-            "foot_friction",
-            "base_com",
-            "pd_gains",
-            "effort_limits",
-            "pseudo_inertia",
-        ):
-            cfg.events.pop(event_name, None)
         cfg.curriculum = {}
         # Select the tile BEFORE the type-dependent pose reset. Keep columns
         # tied to terrain types and rows to known difficulty, even in play;
