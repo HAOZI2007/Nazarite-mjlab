@@ -15,7 +15,7 @@ wp__*/
 # Local virtual environments.
 .venv/
 venv/
-env/
+/env/
 
 # IDE and notebook local state.
 .vscode/
