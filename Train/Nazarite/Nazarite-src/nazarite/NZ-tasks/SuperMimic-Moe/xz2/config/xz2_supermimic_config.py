@@ -83,8 +83,9 @@ class XZ2SuperMimicCfg(BaseConfig):
         # [ang_vel(3), gravity(3), command(3), joint_pos(12), joint_vel(12), prev_action(12)]
         num_observations = 45
         num_obs = num_observations * num_obs_history
-        num_privileged_obs = 268
-        num_critic_obs = 268
+        # physical state is 126D after aggregating leg-contact history to one scalar.
+        num_critic_obs = 261
+        num_privileged_obs = num_critic_obs
 
     class experiment:
         """声明步态相位观测与想象端接触来源。"""
