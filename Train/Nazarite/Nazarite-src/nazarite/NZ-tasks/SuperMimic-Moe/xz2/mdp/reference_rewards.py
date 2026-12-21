@@ -128,9 +128,6 @@ def reference_reward_terms(task, state, action, next_state, failure):
         "base_height_l2": (base_height - cfg.base_height_target).square(),
         "action_rate_l2": action_rate,
         "action_smoothness_l2": action_smoothness,
-        "undesired_contacts": (leg_contact_force > cfg.undesired_contact_threshold)
-        .float()
-        .sum(-1),
         "joint_pos_limits": joint_limit_penalty,
         "feet_regulation": feet_regulation,
         "hip_pos_penalty_l1": hip_penalty,

@@ -242,7 +242,7 @@ class XZ2SuperMimicCfg(BaseConfig):
         # HIM 的实体梯形坡面参数。
         slope_start_x = 1.6
         slope_height_range = (0.06, 0.36)
-        slope_angle_range = (10.0, 20.0)
+        slope_angle_range = (10.0, 40.0)
         slope_deck_length = 0.8
         # 按难度从易到难插值，台阶面由 0.35 m 收窄到 0.25 m。
         stairs_step_width_range = (0.35, 0.25)
@@ -304,18 +304,17 @@ class XZ2SuperMimicCfg(BaseConfig):
         base_height_target = 0.306
         base_height_x_range = (-0.2, 0.2)
         base_height_y_range = (-0.15, 0.15)
-        undesired_contact_threshold = 110.0
         contact_height = 0.035
         contact_softness = 0.005
         action_rate_max_penalty = 20.0
         action_smoothness_max_penalty = 50.0
         joint_acc_max_penalty = 1.0e8
         stand_still_command_threshold = 1.0e-3
-        fall_angle = math.radians(70)
+        fall_angle = math.radians(90)
         fall_softness_deg = 5.0
         foot_command_threshold = 0.1
         foot_stumble_horizontal_ratio = 5.0
-        leg_collision_force_threshold = 1.0
+        leg_collision_force_threshold = 10.0
         self_collision_force_threshold = 5.0
 
         class scales:
@@ -323,21 +322,20 @@ class XZ2SuperMimicCfg(BaseConfig):
             track_angular_velocity = 1.0
             lin_vel_z = -2.0
             body_ang_vel = -0.05
-            joint_acc_l2 = -3.0e-7
+            joint_acc_l2 = -1.5e-7
             joint_power = -1.5e-5
             joint_torques_l2 = -6.0e-5
             base_height_l2 = -1.0
             action_rate_l2 = -0.01
             action_smoothness_l2 = -0.01
-            undesired_contacts = -1.0
             joint_pos_limits = -2.0
             feet_regulation = -0.05
-            hip_pos_penalty_l1 = -0.05
-            joint_pos_penalty_l1 = -0.01
+            hip_pos_penalty_l1 = -0.1
+            joint_pos_penalty_l1 = -0.015
             foot_slip = -0.05
             soft_landing = -1.0e-3
-            feet_stumble = -0.5
-            body_orientation_l2 = -0.5
+            feet_stumble = -0.1
+            body_orientation_l2 = -0.1
             leg_collision = -1.0
             self_collision = -1.5
 
