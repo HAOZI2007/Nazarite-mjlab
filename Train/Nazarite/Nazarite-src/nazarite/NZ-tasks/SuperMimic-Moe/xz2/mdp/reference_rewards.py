@@ -17,7 +17,13 @@ from .reference_state import (
     LEG_CONTACT_FORCE,
     body_vertical_velocity,
 )
-from .state_spec import CONTACT, CONTACT_TIME, PREVIOUS_ACTION, PREVIOUS_PREVIOUS_ACTION
+from .state_spec import (
+    CONTACT,
+    CONTACT_TIME,
+    CONTEXT_FLAT_TERRAIN,
+    PREVIOUS_ACTION,
+    PREVIOUS_PREVIOUS_ACTION,
+)
 
 
 def reference_reward_terms(task, state, action, next_state, failure):
@@ -31,7 +37,7 @@ def reference_reward_terms(task, state, action, next_state, failure):
     previous = state.memory[:, PREVIOUS_ACTION]
     previous_previous = state.memory[:, PREVIOUS_PREVIOUS_ACTION]
     command_magnitude = command[:, :2].norm(dim=-1) + command[:, 2].abs()
-    standing = command_magnitude <= cfg.stand_still_command_threshold
+    flat_terrain = state.context[:, CONTEXT_FLAT_TERRAIN].bool()
 
     terms = {
         "track_linear_velocity": torch.exp(
@@ -54,11 +60,10 @@ def reference_reward_terms(task, state, action, next_state, failure):
         "smoothness": (
             action - 2 * previous + previous_previous
         ).square().sum(-1),
-        "stand_still": physical[:, JOINT_OFFSET].square().sum(-1) * standing,
-        "stand_still_joint_vel_l2": (
-            physical[:, JOINT_VELOCITY].square().sum(-1) * standing
-        ),
         "joint_acc_l2": physical[:, JOINT_ACCELERATION].square().sum(-1),
+        "joint_power": (
+            physical[:, JOINT_VELOCITY] * physical[:, JOINT_TORQUE]
+        ).abs().sum(-1),
         "joint_torques_l2": physical[:, JOINT_TORQUE].square().sum(-1),
         "angular_momentum": physical[:, ANGULAR_MOMENTUM].square().sum(-1),
     }
@@ -91,8 +96,28 @@ def reference_reward_terms(task, state, action, next_state, failure):
         * (command_magnitude > cfg.soft_landing_command_threshold)
     )
 
-    terms["hip_pos"] = physical[:, JOINT_OFFSET][:, ::3].square().sum(-1) * (
-        (command[:, 1].abs() <= cfg.hip_pos_command_threshold)
-        & (command[:, 2].abs() <= cfg.hip_pos_command_threshold)
+    hip_position_error = physical[:, JOINT_OFFSET][:, ::3].abs().sum(-1)
+    hip_standing = (
+        (command[:, 1:3].norm(dim=-1) < cfg.hip_pos_stand_command_threshold)
+        & flat_terrain
+    )
+    terms["hip_pos_penalty_l1"] = torch.where(
+        hip_standing,
+        cfg.hip_pos_stand_still_scale * hip_position_error,
+        hip_position_error,
+    )
+
+    leg_position_offset = physical[:, JOINT_OFFSET]
+    leg_position_error = (
+        leg_position_offset[:, 1::3].abs().sum(-1)
+        + leg_position_offset[:, 2::3].abs().sum(-1)
+    )
+    joint_standing = (
+        command.norm(dim=-1) < cfg.joint_pos_stand_command_threshold
+    ) & flat_terrain
+    terms["joint_pos_penalty_l1"] = torch.where(
+        joint_standing,
+        cfg.joint_pos_stand_still_scale * leg_position_error,
+        leg_position_error,
     )
     return terms

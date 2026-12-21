@@ -305,9 +305,13 @@ class XZ2SuperMimicCfg(BaseConfig):
         base_height_x_range = (-0.2, 0.2)
         base_height_y_range = (-0.15, 0.15)
         stand_still_command_threshold = 0.1
+        hip_pos_stand_command_threshold = 1.0e-3
+        joint_pos_stand_command_threshold = 1.0e-3
+        hip_pos_stand_still_scale = 10.0
+        joint_pos_stand_still_scale = 10.0
         foot_slip_command_threshold = 0.1
         stumble_ratio = 5.0
-        leg_collision_force_threshold = 1.0
+        leg_collision_force_threshold = 10.0
         hip_pos_command_threshold = 0.1
         soft_landing_command_threshold = 0.1
         fall_angle = math.radians(70)
@@ -337,14 +341,14 @@ class XZ2SuperMimicCfg(BaseConfig):
             lin_vel_z = -2.0
             body_orientation_l2 = -0.2
             smoothness = -0.01
-            stand_still = -2.0
-            stand_still_joint_vel_l2 = -0.1
             foot_slip = -0.1
             joint_acc_l2 = -3.0e-7
+            joint_power = -1.5e-5
             stumble = -0.1
             joint_torques_l2 = -2.0e-5
-            leg_collision = -1.0
+            leg_collision = -0.5
             angular_momentum = -0.025
-            hip_pos = -1.0
+            hip_pos_penalty_l1 = -0.05
+            joint_pos_penalty_l1 = -0.01
             soft_landing = -3.0e-3
 
