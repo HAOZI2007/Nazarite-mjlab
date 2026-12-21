@@ -329,7 +329,7 @@ class XZ2ReferenceTaskModel:
             for points in limbs
         ]
         height = position[:, 2:3] - self.surface_height(position[:, :2]).unsqueeze(-1)
-        leg_force = leg_history.norm(dim=-1).amax(dim=2)
+        leg_force = leg_history.norm(dim=-1).amax(dim=(1, 2)).unsqueeze(-1)
         self_collision_force = self_collision_history.norm(dim=-1).reshape(
             self_collision_history.shape[0], -1
         ).amax(dim=-1, keepdim=True)
