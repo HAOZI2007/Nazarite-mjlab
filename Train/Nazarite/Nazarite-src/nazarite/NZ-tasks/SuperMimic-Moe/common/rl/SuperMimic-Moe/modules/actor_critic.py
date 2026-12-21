@@ -122,9 +122,7 @@ class MoeActor(HistoryActor):
         flattened = history.reshape(-1, self.observation_dim * self.history_length)
         latent, velocity = self.encode(flattened)
         current = self.frame_normalizer(flattened[:, -self.observation_dim:])
-        return self.actor(torch.cat((latent, velocity, current), -1)).clamp(
-            -10.0, 10.0
-        )
+        return self.actor(torch.cat((latent, velocity, current), -1))
 
 
 # ---------- 装配与价值网络 ----------

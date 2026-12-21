@@ -1,5 +1,5 @@
 # Copyright (c) 2026-2027 zh
-"""内容：声明指定XZ2参考模型、混合专家策略、HIM命令及二十一项速度奖励。"""
+"""内容：声明指定XZ2参考模型、混合专家策略、HIM命令及十九项奖励。"""
 
 import math
 from dataclasses import dataclass
@@ -296,46 +296,54 @@ class XZ2SuperMimicCfg(BaseConfig):
         forward_only_speed_range = (0.3, 0.7)
 
     class reward:
-        """Go2 CTS-MoE MDP奖励配置；各项权重乘控制周期后加入总回报。"""
+        """按 quadruped_supermimic-main 配置奖励，不含步态、姿态和腾空时间项。"""
 
         tracking_linear_frame = "body"
-        tracking_linear_std = 0.5
-        tracking_angular_std = 0.5
-        base_height_target = 0.306
+        tracking_linear_variance = 0.25
+        tracking_angular_variance = 0.25
         base_height_x_range = (-0.2, 0.2)
         base_height_y_range = (-0.15, 0.15)
+        stand_still_command_threshold = 0.1
+        foot_slip_command_threshold = 0.1
+        stumble_ratio = 5.0
+        leg_collision_force_threshold = 1.0
+        hip_pos_command_threshold = 0.1
+        soft_landing_command_threshold = 0.1
+        fall_angle = math.radians(70)
+        fall_softness_deg = 5.0
+
+        # 供接触状态、critic特征和想象端软接触使用，不直接构成奖励项。
         contact_height = 0.035
         contact_softness = 0.005
-        action_rate_max_penalty = 20.0
-        action_smoothness_max_penalty = 50.0
-        joint_acc_max_penalty = 1.0e8
-        stand_still_command_threshold = 1.0e-3
-        fall_angle = math.radians(90)
-        fall_softness_deg = 5.0
-        foot_command_threshold = 0.1
-        foot_stumble_horizontal_ratio = 5.0
-        leg_collision_force_threshold = 10.0
-        self_collision_force_threshold = 5.0
+
+        class gait:
+            """接触状态和critic特征依赖的步态时钟，不产生奖励项。"""
+
+            period = 0.6
+            offsets = {"FL": 0.5, "FR": 0.0, "RR": 0.5, "RL": 0.0}
+            stance_fraction = 0.56
+            command_threshold = 0.1
+            contact_height = 0.035
+            contact_softness = 0.005
 
         class scales:
             track_linear_velocity = 2.0
             track_angular_velocity = 1.0
-            lin_vel_z = -2.0
+            is_terminated = -100.0
+            action_rate_l2 = -0.1
+            joint_pos_limits = -10.0
             body_ang_vel = -0.05
-            joint_acc_l2 = -1.5e-7
-            joint_power = -1.5e-5
-            joint_torques_l2 = -6.0e-5
-            base_height_l2 = -1.0
-            action_rate_l2 = -0.01
-            action_smoothness_l2 = -0.01
-            joint_pos_limits = -2.0
-            feet_regulation = -0.05
-            hip_pos_penalty_l1 = -0.1
-            joint_pos_penalty_l1 = -0.015
-            foot_slip = -0.05
-            soft_landing = -1.0e-3
-            feet_stumble = -0.1
-            body_orientation_l2 = -0.1
+            lin_vel_z = -2.0
+            body_orientation_l2 = -0.2
+            smoothness = -0.01
+            stand_still = -2.0
+            stand_still_joint_vel_l2 = -0.1
+            foot_slip = -0.1
+            joint_acc_l2 = -3.0e-7
+            stumble = -0.1
+            joint_torques_l2 = -2.0e-5
             leg_collision = -1.0
-            self_collision = -1.5
+            angular_momentum = -0.025
+            hip_pos = -1.0
+            soft_landing = -3.0e-3
 

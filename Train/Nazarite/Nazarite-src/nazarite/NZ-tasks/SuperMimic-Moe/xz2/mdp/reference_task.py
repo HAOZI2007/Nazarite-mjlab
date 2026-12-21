@@ -268,7 +268,7 @@ class XZ2ReferenceTaskModel:
         )
 
     def read_physical(self, env) -> Tensor:
-        """读取物理量；腿部接触力取两控制周期内的最小值以表示持续接触。"""
+        """读取足端与腿部接触力历史，供参考奖励计算接触事件。"""
         data = env.scene["robot"].data
         sensor = env.scene["feet_ground_contact"].data
         history = env.scene["leg_ground_contact"].data.force_history
@@ -329,7 +329,7 @@ class XZ2ReferenceTaskModel:
             for points in limbs
         ]
         height = position[:, 2:3] - self.surface_height(position[:, :2]).unsqueeze(-1)
-        leg_force = leg_history.norm(dim=-1).amin(dim=2)
+        leg_force = leg_history.norm(dim=-1).amax(dim=2)
         self_collision_force = self_collision_history.norm(dim=-1).reshape(
             self_collision_history.shape[0], -1
         ).amax(dim=-1, keepdim=True)

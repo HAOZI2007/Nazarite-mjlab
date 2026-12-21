@@ -45,7 +45,7 @@ def make_xz2_supermimic_env_cfg(
             name="leg_ground_contact",
             primary=ContactMatch(
                 mode="geom",
-                pattern=r"^(FL|FR|RR|RL)_(thigh|shank)_link_collision$",
+                pattern=r"^(FL|FR|RR|RL)_(hip|thigh|shank)_link_collision$",
                 entity="robot",
             ),
             secondary=ContactMatch(mode="body", pattern="terrain"),
