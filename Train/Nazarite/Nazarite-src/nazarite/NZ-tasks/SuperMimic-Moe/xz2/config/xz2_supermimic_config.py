@@ -348,7 +348,7 @@ class XZ2SuperMimicCfg(BaseConfig):
             joint_torques_l2 = -2.0e-5
             leg_collision = -0.5
             angular_momentum = -0.025
-            hip_pos_penalty_l1 = -0.05
-            joint_pos_penalty_l1 = -0.01
+            hip_pos_penalty_l1 = -0.5
+            joint_pos_penalty_l1 = -0.1
             soft_landing = -3.0e-3
 
