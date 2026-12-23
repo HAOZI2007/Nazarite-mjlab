@@ -1,0 +1,32 @@
+# Copyright (c) 2026-2027 zh
+"""内容：定义XZ2关节顺序、任务记忆和真实上下文槽位；物理状态见reference_state。"""
+
+JOINT_NAMES = tuple(
+    f"{leg}_{joint}_joint"
+    for leg in ("FL", "FR", "RR", "RL")
+    for joint in ("hip", "thigh", "shank")
+)
+FOOT_NAMES = ("FL", "FR", "RR", "RL")
+ACTION_DIM = len(JOINT_NAMES)
+PREVIOUS_ACTION = slice(0, 12)
+ELAPSED_TIME = 12
+COMMAND_TIMER = 13
+HEADING_TARGET = 14
+STANDING = 15
+FORWARD = 16
+CONTACT = slice(17, 21)
+AIR_TIME = slice(21, 25)
+CONTACT_TIME = slice(25, 29)
+COMMAND_OVERRIDE = 29
+PREVIOUS_PREVIOUS_ACTION = slice(30, 42)
+MEMORY_DIM = 42
+CONTEXT_FRICTION = 0
+CONTEXT_ENCODER_BIAS = slice(1, 13)
+CONTEXT_ORIGIN = slice(16, 19)
+CONTEXT_RANGES = slice(19, 25)
+CONTEXT_ZERO_PROBABILITY = 25
+# 机身质量、四肢质量、Kp、Kd、执行器力矩上限。
+CONTEXT_DYNAMICS = slice(26, 75)
+CONTEXT_FLAT_TERRAIN = CONTEXT_DYNAMICS.stop
+CONTEXT_FORWARD_ONLY_TERRAIN = CONTEXT_FLAT_TERRAIN + 1
+CONTEXT_DIM = CONTEXT_FORWARD_ONLY_TERRAIN + 1

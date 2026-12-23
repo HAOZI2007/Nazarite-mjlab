@@ -73,7 +73,7 @@ class XZ2SuperMimicCfg(BaseConfig):
     class env:
         """固定任务协议的维度、环境规模及回合预算。"""
 
-        num_envs = 2048
+        num_envs = 1024
         num_actions = 12
         scene_extent = 2.0
         seed = 0
@@ -307,8 +307,8 @@ class XZ2SuperMimicCfg(BaseConfig):
         stand_still_command_threshold = 0.1
         hip_pos_stand_command_threshold = 1.0e-3
         joint_pos_stand_command_threshold = 1.0e-3
-        hip_pos_stand_still_scale = 10.0
-        joint_pos_stand_still_scale = 10.0
+        hip_pos_stand_still_scale = 20.0
+        joint_pos_stand_still_scale = 20.0
         foot_slip_command_threshold = 0.1
         stumble_ratio = 5.0
         leg_collision_force_threshold = 10.0
@@ -348,7 +348,7 @@ class XZ2SuperMimicCfg(BaseConfig):
             joint_torques_l2 = -2.0e-5
             leg_collision = -0.5
             angular_momentum = -0.025
-            hip_pos_penalty_l1 = -0.5
-            joint_pos_penalty_l1 = -0.1
+            hip_pos_penalty_l1 = -0.05
+            joint_pos_penalty_l1 = -0.01
             soft_landing = -3.0e-3
 
