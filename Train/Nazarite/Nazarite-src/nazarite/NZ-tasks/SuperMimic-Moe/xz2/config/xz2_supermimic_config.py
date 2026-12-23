@@ -294,7 +294,7 @@ class XZ2SuperMimicCfg(BaseConfig):
         # HIM uses a 10% forward-only sample on broad terrain. Narrow obstacle
         # tiles are marked in context and always receive a forward command.
         rel_forward_envs = 0.10
-        forward_only_speed_range = (0.3, 0.7)
+        forward_only_speed_range = (0.5, 1.0)
 
     class reward:
         """按 quadruped_supermimic-main 配置奖励，不含步态、姿态和腾空时间项。"""
