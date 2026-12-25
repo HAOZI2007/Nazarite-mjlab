@@ -40,6 +40,10 @@ STANCE_PRECOMP = np.array(
     dtype=np.float32,
 )
 ACTION_SCALE = np.full(12, 0.25, dtype=np.float32)
+FOOT_GEOM_NAMES = tuple(
+    f"{leg}_foot_link_collision" for leg in ("FL", "FR", "RR", "RL")
+)
+FOOT_SLIDE_FRICTION = 0.8
 PHYSICS_DT = 0.005
 DECIMATION = 4
 CONTROL_DT = PHYSICS_DT * DECIMATION
@@ -50,6 +54,8 @@ class SuperMimicXZ2IO(XZ2IO):
 
     def __init__(self, scene: Path, spawn: tuple[float, ...], yaw: float) -> None:
         super().__init__(scene, spawn, yaw)
+        foot_geom_ids = [self.model.geom(name).id for name in FOOT_GEOM_NAMES]
+        self.model.geom_friction[foot_geom_ids, 0] = FOOT_SLIDE_FRICTION
         self.model.actuator_gainprm[:, 0] = 35.5
         self.model.actuator_biasprm[:, 1] = -35.5
         self.model.actuator_biasprm[:, 2] = -1.8

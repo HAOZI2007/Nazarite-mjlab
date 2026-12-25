@@ -1,6 +1,7 @@
 """Check the XZ2 SuperMimic-MoE sim2sim contract."""
 
 from pathlib import Path
+import json
 
 import numpy as np
 import pytest
@@ -9,6 +10,8 @@ from sim2sim.xz2.him.main import JOINT_NAMES
 from sim2sim.xz2.supermimic_moe.main import (
     ACTION_SCALE,
     DEFAULT_Q,
+    FOOT_GEOM_NAMES,
+    FOOT_SLIDE_FRICTION,
     SCENE,
     STANCE_PRECOMP,
     SuperMimicXZ2IO,
@@ -33,6 +36,13 @@ def test_supermimic_xz2_io_matches_training_control_contract():
     np.testing.assert_allclose(io.model.actuator_gainprm[:, 0], 35.5)
     np.testing.assert_allclose(io.model.actuator_biasprm[:, 1], -35.5)
     np.testing.assert_allclose(io.model.actuator_biasprm[:, 2], -1.8)
+    foot_geom_ids = [io.model.geom(name).id for name in FOOT_GEOM_NAMES]
+    np.testing.assert_allclose(
+        io.model.geom_friction[foot_geom_ids, 0], FOOT_SLIDE_FRICTION
+    )
+    np.testing.assert_allclose(
+        io.model.geom_friction[foot_geom_ids, 1:], np.tile([0.02, 0.01], (4, 1))
+    )
     assert [io.model.joint(i).name for i in range(1, 13)] == JOINT_NAMES
     np.testing.assert_allclose(io.default_q, DEFAULT_Q)
     np.testing.assert_allclose(io.action_offset, DEFAULT_Q + STANCE_PRECOMP)
@@ -44,6 +54,12 @@ def test_policy_history_order_reset_and_action_contract():
     if not POLICY.is_file():
         pytest.skip("Exported SuperMimic-MoE ONNX policy is unavailable")
     policy = SuperMimicMoEPolicy(POLICY, joint_names=JOINT_NAMES)
+    metadata_path = POLICY.with_suffix(".json")
+    assert metadata_path.is_file()
+    metadata = json.loads(metadata_path.read_text())
+    assert metadata["iteration"] == 77000
+    assert metadata["history_length"] == HISTORY_LENGTH
+    assert metadata["observation_dim"] == FRAME_DIM
     first = np.linspace(-0.2, 0.2, FRAME_DIM, dtype=np.float32)
     action = policy.step(first)
     assert policy.history is not None

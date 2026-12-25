@@ -1,8 +1,8 @@
 # XZ2 SuperMimic-MoE Sim2Sim
 
 This deployment runs the `Nazarite-XZ2-SuperMimic-Rough` policy from
-`2026-12-20_17-17-58` in the `Robocon2027.xml` arena. The exported actor is
-`sim2sim/xz2/supermimic-moe/policy.onnx`, from checkpoint `model_44000.pt`.
+`2026-12-24_09-56-16` in the `Robocon2027.xml` arena. The exported actor is
+`sim2sim/xz2/supermimic-moe/policy.onnx`, from checkpoint `model_77000.pt`.
 
 Start it from `Train/Nazarite` with a gamepad connected:
 
@@ -30,7 +30,7 @@ To export another checkpoint from this run:
 
 ```bash
 uv run --no-sync python -m sim2sim.xz2.supermimic_moe.export \
-  --checkpoint logs/rsl_rl/Nazarite-XZ2-SuperMimic-Rough/2026-12-20_17-17-58/model_44000.pt
+  --checkpoint logs/rsl_rl/Nazarite-XZ2-SuperMimic-Rough/2026-12-24_09-56-16/model_77000.pt
 ```
 
 Use `--policy` to select another exported ONNX file and `--scene` to select a
