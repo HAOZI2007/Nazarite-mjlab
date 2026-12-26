@@ -529,7 +529,7 @@ def _build_xz2_env(
             # use +x travel with bounded heading/centerline corrections.
             forward_only_terrain_names=("high_wall",),
             forward_only_x_min=0.3,
-            narrow_speed_range=(0.3, 0.7),
+            narrow_speed_range=(0.3, 1.0),
             lateral_gain=0.8,
             lateral_limit=0.15,
             yaw_gain=0.8,
