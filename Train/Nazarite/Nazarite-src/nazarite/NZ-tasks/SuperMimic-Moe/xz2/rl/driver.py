@@ -64,7 +64,7 @@ class MoeCtsDriver:
 
     @torch.no_grad()
     def act(self, observation):
-        """observation 为本项目45维本体观测，顺序角速度、重力、关节位置、关节速度、动作、命令。"""
+        """驱动策略只读取前45维本体及命令，忽略末尾步态相位。"""
         angular, gravity = observation[:, 0:3], observation[:, 3:6]
         joint_pos, joint_vel = observation[:, 6:18], observation[:, 18:30]
         command = observation[:, 42:45]

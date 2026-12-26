@@ -1,5 +1,5 @@
 # Copyright (c) 2026-2027 zh
-"""内容：声明指定XZ2参考模型、混合专家策略、HIM命令及十九项奖励。"""
+"""内容：声明指定XZ2参考模型、混合专家策略、HIM命令及二十二项奖励。"""
 
 import math
 from dataclasses import dataclass
@@ -9,7 +9,7 @@ from ...common.supermimic.config import SuperMimicConfig
 
 
 class XZ2SuperMimicCfg(BaseConfig):
-    """XZ2训练配方，保留来源算法超参数并使用本地机器人资产。"""
+    """XZ2 训练配方，按 1024 个环境对齐 Go2 的采样比例和衰减数据量。"""
 
     algorithm = "moe_history"
 
@@ -28,9 +28,10 @@ class XZ2SuperMimicCfg(BaseConfig):
         # ---------- 世界模型与想象 ----------
         wm_hidden: tuple[int, ...] = (1024, 1024, 1024)
         wm_window: int = 8
-        wm_batch: int = 2048
+        # 1024 × 2.5 = 2560 条真实转移。每轮抽取 512 × 5 个世界模型窗口。
+        wm_batch: int = 512
         wm_updates: int = 5
-        imag_batch: int = 2048
+        imag_batch: int = 512  # 512 × 32 / 2560 = 6.4 个想象步 / 真实步。
         horizon: int = 32
         gamma: float = 0.99
         lam: float = 0.95
@@ -53,7 +54,7 @@ class XZ2SuperMimicCfg(BaseConfig):
         wm_rewarmup_iterations: int = 1500
         critic_warmup_iterations: int = 500
         actor_ramp_iterations: int = 500
-        lr_decay_iterations: int = 10000
+        lr_decay_iterations: int = 40_000  # 1.024 亿条真实转移，不含预填。
         lr_final_frac: float = 0.03
         critic_epochs: int = 5
         critic_minibatches: int = 4
@@ -80,18 +81,17 @@ class XZ2SuperMimicCfg(BaseConfig):
         episode_length_s = 20.0
         num_obs_history = 5
         history_size = num_obs_history
-        # [ang_vel(3), gravity(3), command(3), joint_pos(12), joint_vel(12), prev_action(12)]
-        num_observations = 45
+        # 角速度、投影重力、关节偏差、关节速度、上一动作、命令、步态相位。
+        num_observations = 47
         num_obs = num_observations * num_obs_history
-        # physical state is 126D after aggregating leg-contact history to one scalar.
-        num_critic_obs = 261
+        num_critic_obs = 262
         num_privileged_obs = num_critic_obs
 
     class experiment:
         """声明步态相位观测与想象端接触来源。"""
 
         contact_source = "model"  # 想象端默认使用受监督接触概率；height可显式选择足高近似对照。
-        actor_phase = False  # CTS-MoE策略观测保持45维，不拼接步态相位。
+        actor_phase = True
 
     class sim:
         """平地和粗糙地形共用的仿真预算；物理步长以秒计。"""
@@ -135,10 +135,10 @@ class XZ2SuperMimicCfg(BaseConfig):
         class noise_scales:
             """对称均匀噪声的半幅，单位与对应观测相同。"""
 
-            base_ang_vel = 0.2  # rad/s；观测项再乘0.25。
+            base_ang_vel = 0.2  # rad/s。
             projected_gravity = 0.05
-            joint_pos = 0.03  # rad。
-            joint_vel = 2.0  # rad/s；观测项再乘0.05。
+            joint_pos = 0.01  # rad。
+            joint_vel = 1.5  # rad/s。
 
     class runner:
         """本机器人的训练目标、保存节奏与执行预算；命令行可显式覆盖。"""
@@ -178,9 +178,9 @@ class XZ2SuperMimicCfg(BaseConfig):
         damping = {"hip": 1.8, "thigh": 1.8, "shank": 1.8}
         effort_limit = {"hip": 31.7, "thigh": 31.7, "shank": 31.7}
         armature = {"hip": 0.025392063, "thigh": 0.025392063, "shank": 0.025392063}
-        action_scales = {"hip": 0.25, "thigh": 0.25, "shank": 0.25}
+        action_scales = {"hip": 0.25, "thigh": 0.5, "shank": 0.5}
         decimation = 4
-        soft_joint_pos_limit_factor = 0.9
+        soft_joint_pos_limit_factor = 0.9  # 来源字段，训练实际采用 xz2_cfg.py 的 0.95。
         delay_min_lag = 0
         delay_max_lag = 4
         delay_hold_prob = 0.5
@@ -279,58 +279,58 @@ class XZ2SuperMimicCfg(BaseConfig):
         forward_only_speed_range = (0.5, 1.0)
 
     class reward:
-        """按 quadruped_supermimic-main 配置奖励，不含步态、姿态和腾空时间项。"""
+        """机体系平移及指定HIM奖励；各项先返回奖励率。"""
 
         tracking_linear_frame = "body"
         tracking_linear_variance = 0.25
         tracking_angular_variance = 0.25
-        base_height_x_range = (-0.2, 0.2)
-        base_height_y_range = (-0.15, 0.15)
-        stand_still_command_threshold = 0.1
-        hip_pos_stand_command_threshold = 1.0e-3
-        joint_pos_stand_command_threshold = 1.0e-3
-        hip_pos_stand_still_scale = 20.0
-        joint_pos_stand_still_scale = 20.0
-        foot_slip_command_threshold = 0.1
-        stumble_ratio = 5.0
-        leg_collision_force_threshold = 10.0
-        hip_pos_command_threshold = 0.1
-        soft_landing_command_threshold = 0.1
+        pose_tracking_gate = True  # 移动时以实际速度跟踪门控姿态奖励；站立保留原评分。
         fall_angle = math.radians(70)
         fall_softness_deg = 5.0
-
-        # 供接触状态、critic特征和想象端软接触使用，不直接构成奖励项。
-        contact_height = 0.035
-        contact_softness = 0.005
+        stand_still_command_threshold = 0.1  # 命令平移模长加偏航绝对值不超过阈值时启用。
+        foot_slip_command_threshold = 0.1  # 命令平移模长加偏航绝对值超过阈值时启用。
+        stumble_ratio = 5.0  # 水平接触力超过竖直接触力绝对值的该倍数时判为绊脚。
+        leg_collision_force_threshold = 1.0  # 任一腿部几何体对地接触力模严格超过该值时惩罚，N。
+        hip_pos_command_threshold = 0.1  # 侧移及转向命令绝对值均不超过阈值时约束髋角。
+        soft_landing_command_threshold = 0.1  # 命令平移模长加偏航绝对值超过阈值时约束落地力。
 
         class gait:
-            """接触状态和critic特征依赖的步态时钟，不产生奖励项。"""
+            """相位按来源足名配置；软接触只用于想象近似。"""
 
             period = 0.6
-            offsets = {"FL": 0.5, "FR": 0.0, "RR": 0.5, "RL": 0.0}
+            offsets = {"FR": 0.0, "FL": 0.5, "RR": 0.5, "RL": 0.0}
             stance_fraction = 0.56
             command_threshold = 0.1
-            contact_height = 0.035
-            contact_softness = 0.005
+            contact_height = 0.035  # 指定参考train.py稀有窗口采用的足端中心触地阈值，米。
+            contact_softness = 0.005  # 想象接触过渡宽度，米；属于本次软化适配。
+
+        class posture:
+            walking_threshold = 0.1
+            running_threshold = 1.5
+            std_standing = {"hip": 0.05, "thigh": 0.1, "shank": 0.15}
+            std_walking = {"hip": 0.15, "thigh": 0.35, "shank": 0.5}
+            std_running = {"hip": 0.15, "thigh": 0.35, "shank": 0.5}
 
         class scales:
             track_linear_velocity = 2.0
-            track_angular_velocity = 1.0
-            is_terminated = -100.0
+            track_angular_velocity = 2.0
+            is_terminated = -100.0  # 失败终止奖励率；想象端使用软失败概率，正常超时不罚。
             action_rate_l2 = -0.1
             joint_pos_limits = -10.0
             body_ang_vel = -0.05
+            foot_gait = 0.5
+            feet_air_time = 0.2
+            pose = 0.5
             lin_vel_z = -2.0
             body_orientation_l2 = -0.2
             smoothness = -0.01
+            stand_still = -2.0
+            stand_still_joint_vel_l2 = -0.1  # 仅在站立命令下约束关节速度，权重是待训练验证的初值。
             foot_slip = -0.1
             joint_acc_l2 = -3.0e-7
-            joint_power = -1.5e-5
             stumble = -0.1
             joint_torques_l2 = -2.0e-5
-            leg_collision = -0.5
+            leg_collision = -1.0
             angular_momentum = -0.025
-            hip_pos_penalty_l1 = -0.05
-            joint_pos_penalty_l1 = -0.01
+            hip_pos = -1.0
             soft_landing = -3.0e-3
-

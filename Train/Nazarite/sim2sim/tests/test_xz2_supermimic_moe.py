@@ -1,19 +1,14 @@
 """Check the XZ2 SuperMimic-MoE sim2sim contract."""
 
-from pathlib import Path
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
 
-from sim2sim.xz2.him.main import JOINT_NAMES
+from sim2sim.xz2.him.main import ACTION_SCALE, DEFAULT_Q, JOINT_NAMES
 from sim2sim.xz2.supermimic_moe.main import (
-    ACTION_SCALE,
-    DEFAULT_Q,
-    FOOT_GEOM_NAMES,
-    FOOT_SLIDE_FRICTION,
     SCENE,
-    STANCE_PRECOMP,
     SuperMimicXZ2IO,
     build_observation,
 )
@@ -21,6 +16,7 @@ from sim2sim.xz2.supermimic_moe.policy import (
     ACTION_DIM,
     FRAME_DIM,
     HISTORY_LENGTH,
+    LEGACY_FRAME_DIM,
     OBS_DIM,
     SuperMimicMoEPolicy,
 )
@@ -33,21 +29,19 @@ def test_supermimic_xz2_io_matches_training_control_contract():
     assert io.model.nu == ACTION_DIM
     assert io.model.opt.timestep == pytest.approx(0.005)
     assert io.control_dt == pytest.approx(0.02)
-    np.testing.assert_allclose(io.model.actuator_gainprm[:, 0], 35.5)
-    np.testing.assert_allclose(io.model.actuator_biasprm[:, 1], -35.5)
-    np.testing.assert_allclose(io.model.actuator_biasprm[:, 2], -1.8)
-    foot_geom_ids = [io.model.geom(name).id for name in FOOT_GEOM_NAMES]
-    np.testing.assert_allclose(
-        io.model.geom_friction[foot_geom_ids, 0], FOOT_SLIDE_FRICTION
-    )
-    np.testing.assert_allclose(
-        io.model.geom_friction[foot_geom_ids, 1:], np.tile([0.02, 0.01], (4, 1))
-    )
+    kp = np.array([32.5, 32.5, 35.5] * 4)
+    kd = np.array([1.9, 1.9, 1.8] * 4)
+    np.testing.assert_allclose(io.model.actuator_gainprm[io.ctrl_ids, 0], kp)
+    np.testing.assert_allclose(io.model.actuator_biasprm[io.ctrl_ids, 1], -kp)
+    np.testing.assert_allclose(io.model.actuator_biasprm[io.ctrl_ids, 2], -kd)
+    for leg in ("FL", "FR", "RR", "RL"):
+        foot = io.model.geom(f"{leg}_foot_link_collision")
+        np.testing.assert_allclose(foot.friction, [0.4, 0.02, 0.01])
     assert [io.model.joint(i).name for i in range(1, 13)] == JOINT_NAMES
     np.testing.assert_allclose(io.default_q, DEFAULT_Q)
-    np.testing.assert_allclose(io.action_offset, DEFAULT_Q + STANCE_PRECOMP)
+    np.testing.assert_allclose(io.action_offset, DEFAULT_Q)
     np.testing.assert_array_equal(io.action_scale, ACTION_SCALE)
-    np.testing.assert_allclose(io.data.ctrl[io.ctrl_ids], DEFAULT_Q + STANCE_PRECOMP)
+    np.testing.assert_allclose(io.data.ctrl[io.ctrl_ids], DEFAULT_Q)
 
 
 def test_policy_history_order_reset_and_action_contract():
@@ -57,13 +51,13 @@ def test_policy_history_order_reset_and_action_contract():
     metadata_path = POLICY.with_suffix(".json")
     assert metadata_path.is_file()
     metadata = json.loads(metadata_path.read_text())
-    assert metadata["iteration"] == 77000
     assert metadata["history_length"] == HISTORY_LENGTH
-    assert metadata["observation_dim"] == FRAME_DIM
-    first = np.linspace(-0.2, 0.2, FRAME_DIM, dtype=np.float32)
+    assert metadata["observation_dim"] == policy.frame_dim
+    np.testing.assert_array_equal(policy.action_scales, metadata["action_scales"])
+    first = np.linspace(-0.2, 0.2, policy.frame_dim, dtype=np.float32)
     action = policy.step(first)
     assert policy.history is not None
-    assert policy.history.shape == (HISTORY_LENGTH, FRAME_DIM)
+    assert policy.history.shape == (HISTORY_LENGTH, policy.frame_dim)
     np.testing.assert_array_equal(policy.history, np.repeat(first[None, :], 5, axis=0))
     assert action.shape == (ACTION_DIM,)
     assert np.isfinite(action).all()
@@ -73,19 +67,40 @@ def test_policy_history_order_reset_and_action_contract():
     assert policy.history is not None
     np.testing.assert_array_equal(policy.history[-1], second)
     np.testing.assert_array_equal(policy.history[-2], first)
+    assert policy.episode_step == 2
     policy.reset()
+    assert policy.episode_step == 0
     assert policy.history is None
     np.testing.assert_array_equal(policy.last_action, np.zeros(ACTION_DIM))
 
 
-def test_one_observation_is_finite_and_scaled_in_training_order():
+def test_legacy_observation_keeps_old_scales():
     io = SuperMimicXZ2IO(SCENE, (0.0, 0.0, 0.34), 0.0)
     command = np.array([0.8, -0.4, 0.3], dtype=np.float32)
     last_action = np.linspace(-1.0, 1.0, ACTION_DIM, dtype=np.float32)
-    frame = build_observation(io, command, last_action)
-    assert OBS_DIM == FRAME_DIM * HISTORY_LENGTH == 225
-    assert frame.shape == (FRAME_DIM,)
+    frame = build_observation(io, command, last_action, period=None)
+    assert LEGACY_FRAME_DIM * HISTORY_LENGTH == 225
+    assert frame.shape == (LEGACY_FRAME_DIM,)
     np.testing.assert_allclose(frame[0:3], io.get_sensor("imu_ang_vel") * 0.25)
     np.testing.assert_allclose(frame[6:9], command * [0.5, 1.0, 1.0])
     np.testing.assert_allclose(frame[33:45], last_action)
     assert np.isfinite(frame).all()
+
+
+def test_reference_frame_and_gait_clock():
+    io = SuperMimicXZ2IO(SCENE, (0.0, 0.0, 0.306), 0.0)
+    command = np.array([0.8, -0.4, 0.3], dtype=np.float32)
+    action = np.linspace(-1, 1, ACTION_DIM, dtype=np.float32)
+    frame = build_observation(io, command, action, episode_step=5)
+    assert OBS_DIM == FRAME_DIM * HISTORY_LENGTH == 235
+    assert frame.shape == (FRAME_DIM,)
+    np.testing.assert_allclose(frame[:3], io.get_sensor("imu_ang_vel"))
+    np.testing.assert_allclose(frame[6:18], io.get_joint_pos() - io.default_q)
+    np.testing.assert_allclose(frame[18:30], io.get_joint_vel())
+    np.testing.assert_array_equal(frame[30:42], action)
+    np.testing.assert_array_equal(frame[42:45], command)
+    np.testing.assert_allclose(frame[45:], [np.sqrt(3) / 2, 0.5])
+    still = build_observation(io, np.zeros(3), action, episode_step=5)
+    np.testing.assert_array_equal(still[45:], [0, 0])
+    wrap = build_observation(io, command, action, episode_step=30)
+    np.testing.assert_allclose(wrap[45:], [0, 1], atol=1e-6)

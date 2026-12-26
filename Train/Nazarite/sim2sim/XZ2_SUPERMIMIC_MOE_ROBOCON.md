@@ -17,20 +17,23 @@ history. For fixed velocity commands, omit `--gamepad` and pass `--vx`, `--vy`,
 and `--yaw`. The speed limits can be changed with `--max-vx`, `--max-vy`, and
 `--max-yaw`.
 
-The policy consumes a 45-value proprioceptive frame and a five-frame history
-in oldest-first order. The first frame is repeated across the history after
-startup or reset. Policy control runs at 50 Hz while MuJoCo physics runs at
-200 Hz. The frame matches the training order and scales: body angular velocity
-times 0.25, projected gravity, command scaled by `(0.5, 1, 1)`, joint position
-relative to the training default, joint velocity times 0.05, and the previous
-unscaled action. Joint targets use the training defaults and the run's stance
-precompensation, plus the actor action times 0.25.
+New policies use five 47-value frames in oldest-first order. The input contains
+angular velocity, projected gravity, joint offsets, joint velocities, previous
+action, command and gait phase (sine and cosine). The phase clock resets with
+the policy and follows the period and standing threshold in the ONNX metadata.
+The first frame fills all five history slots on reset. Policy control runs at
+50 Hz and MuJoCo physics at 200 Hz.
 
-To export another checkpoint from this run:
+The bundled 225-input ONNX still selects the legacy scaled 45-value frame.
+The current controller uses default-angle targets and does not restore the
+older stance compensation. Export a fresh 47-value checkpoint for validation.
+
+To export a new checkpoint into a separate directory, set CHECKPOINT to its path.
 
 ```bash
 uv run --no-sync python -m sim2sim.xz2.supermimic_moe.export \
-  --checkpoint logs/rsl_rl/Nazarite-XZ2-SuperMimic-Rough/2026-12-24_09-56-16/model_77000.pt
+  --checkpoint "$CHECKPOINT" --output /tmp/xz2-supermimic
+./run_xz2_supermimic_moe_robocon.sh --policy /tmp/xz2-supermimic/policy.onnx
 ```
 
 Use `--policy` to select another exported ONNX file and `--scene` to select a

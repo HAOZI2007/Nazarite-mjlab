@@ -27,21 +27,23 @@ def deployment_metadata(cfg, *, algorithm, actor) -> dict:
     limits = xz2_joint_target_limits()
     width = actor.observation_dim
     phase_enabled = width == 47
-    phase_layout = [{"name": "gait_phase_sin_cos", "width": 2}] if phase_enabled else []
     command_frame = f"{cfg.reward.tracking_linear_frame}_xy_world_yaw"
+    layout = [
+        {"name": "base_angular_velocity_body", "width": 3},
+        {"name": "projected_gravity_body", "width": 3},
+        {"name": "joint_position_offset_with_encoder_bias", "width": 12},
+        {"name": "joint_velocity", "width": 12},
+        {"name": "previous_unscaled_action", "width": 12},
+        {"name": f"velocity_command_{command_frame}", "width": 3},
+    ]
+    if phase_enabled:
+        layout.append({"name": "gait_phase_sin_cos", "width": 2})
     return {
         "algorithm": "moe_history_encoder",
         "inference_action": "deterministic_mean",
         "input_shape": [None, width * actor.history_length],
         "observation_dim": width, "history_length": actor.history_length,
-        "observation_layout": [
-            {"name": "base_angular_velocity_body", "width": 3},
-            {"name": "projected_gravity_body", "width": 3},
-            {"name": f"velocity_command_{command_frame}", "width": 3},
-            {"name": "joint_position_offset_with_encoder_bias", "width": 12},
-            {"name": "joint_velocity", "width": 12},
-            {"name": "previous_unscaled_action", "width": 12},
-        ] + phase_layout,
+        "observation_layout": layout,
         "joint_names": list(JOINT_NAMES), "action_joint_names": list(JOINT_NAMES),
         "default_joint_positions": [float(cfg.init_state.default_joint[name]) for name in JOINT_NAMES],
         "action_scales": [

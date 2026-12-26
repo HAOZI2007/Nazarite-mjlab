@@ -121,21 +121,7 @@ def xz2_joint_target_limits() -> dict[str, tuple[float, float]]:
     return limits
 
 
-# Preserve the stance used before the 50% rear-bias pose update.
-XZ2_INIT_JOINT_POS_BACKUP_2026_12_08 = {
-    "FL_hip_joint": 0.000000000000,
-    "FL_thigh_joint": 0.830000000000,
-    "FR_hip_joint": 0.000000000000,
-    "FR_thigh_joint": 0.830000000000,
-    "RR_hip_joint": 0.000000000000,
-    "RR_thigh_joint": 0.830000000000,
-    "RL_hip_joint": 0.000000000000,
-    "RL_thigh_joint": 0.830000000000,
-    "FL_shank_joint": -1.870267263455,
-    "FR_shank_joint": -1.860488595511,
-    "RR_shank_joint": -1.870598527538,
-    "RL_shank_joint": -1.863542117261,
-}
+
 
 XZ2_INIT_STATE = EntityCfg.InitialStateCfg(
     pos=(0.0, 0.0, 0.306),

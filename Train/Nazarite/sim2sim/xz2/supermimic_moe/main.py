@@ -17,42 +17,30 @@ from sim2sim.shared.gamepad import GamepadController, format_gamepads, list_game
 from sim2sim.shared.keyboard import KeyboardController
 from sim2sim.shared.mujoco_io import MuJoCoIO
 from sim2sim.shared.observation import build_actor_terms
-from sim2sim.xz2.him.main import JOINT_NAMES, XZ2IO
-from sim2sim.xz2.supermimic_moe.policy import SuperMimicMoEPolicy
+from sim2sim.xz2.him.main import CONTROL_DT, JOINT_NAMES, SCENE
+from sim2sim.xz2.him.main import XZ2IO as SuperMimicXZ2IO
+from sim2sim.xz2.supermimic_moe.policy import (
+    FRAME_DIM,
+    LEGACY_FRAME_DIM,
+    SuperMimicMoEPolicy,
+)
 
 DEFAULT_POLICY = ROOT / "sim2sim/xz2/supermimic-moe/policy.onnx"
-SCENE = ROOT / "sim2sim/assets/Robocon2027.xml"
-FOOT_GEOM_NAMES = tuple(
-    f"{leg}_foot_link_collision" for leg in ("FL", "FR", "RR", "RL")
-)
-FOOT_SLIDE_FRICTION = 0.8
-PHYSICS_DT = 0.005
-DECIMATION = 4
-CONTROL_DT = PHYSICS_DT * DECIMATION
-
-
-class SuperMimicXZ2IO(XZ2IO):
-    """Apply this run's stance, actuator and observation conventions."""
-
-    def __init__(self, scene: Path, spawn: tuple[float, ...], yaw: float) -> None:
-        super().__init__(scene, spawn, yaw)
-        foot_geom_ids = [self.model.geom(name).id for name in FOOT_GEOM_NAMES]
-        self.model.geom_friction[foot_geom_ids, 0] = FOOT_SLIDE_FRICTION
-        self.model.actuator_gainprm[:, 0] = 35.5
-        self.model.actuator_biasprm[:, 1] = -35.5
-        self.model.actuator_biasprm[:, 2] = -1.8
-        self.control_dt = CONTROL_DT
-        self.decimation = DECIMATION
-        self.reset()
 
 
 def build_observation(
-    io: MuJoCoIO, command: np.ndarray, last_action: np.ndarray
+    io: MuJoCoIO,
+    command: np.ndarray,
+    last_action: np.ndarray,
+    *,
+    episode_step: int = 0,
+    period: float | None = 0.6,
+    threshold: float = 0.1,
 ) -> np.ndarray:
-    """Build one frame using the exact 45D SuperMimic training order/scales."""
+    """Build the reference frame or use the scaled legacy layout for old ONNX files."""
     terms = build_actor_terms(io, command, last_action)
-    frame = np.concatenate(
-        (
+    if period is None:
+        parts = (
             terms["base_ang_vel"] * 0.25,
             terms["projected_gravity"],
             terms["command"] * np.array([0.5, 1.0, 1.0], dtype=np.float32),
@@ -60,8 +48,26 @@ def build_observation(
             terms["joint_vel"] * 0.05,
             terms["actions"],
         )
-    ).astype(np.float32)
-    if frame.shape != (45,) or not np.isfinite(frame).all():
+        width = LEGACY_FRAME_DIM
+    else:
+        phase = np.zeros(2, dtype=np.float32)
+        cmd = terms["command"]
+        if np.linalg.norm(cmd[:2]) + abs(cmd[2]) > threshold:
+            cycle_steps = period / CONTROL_DT
+            angle = 2 * np.pi * ((episode_step % cycle_steps) / cycle_steps)
+            phase[:] = (np.sin(angle), np.cos(angle))
+        parts = (
+            terms["base_ang_vel"],
+            terms["projected_gravity"],
+            terms["joint_pos"],
+            terms["joint_vel"],
+            terms["actions"],
+            cmd,
+            phase,
+        )
+        width = FRAME_DIM
+    frame = np.concatenate(parts).astype(np.float32)
+    if frame.shape != (width,) or not np.isfinite(frame).all():
         raise FloatingPointError("SuperMimic observation frame is invalid")
     return frame
 
@@ -104,6 +110,7 @@ def main() -> None:
         return
     io = SuperMimicXZ2IO(args.scene, args.spawn, args.spawn_yaw)
     policy = SuperMimicMoEPolicy(args.policy, joint_names=JOINT_NAMES)
+    io.action_scale[:] = policy.action_scales
     gamepad = None
     keyboard = None
     viewer = None
@@ -117,7 +124,9 @@ def main() -> None:
 
     print(f"[XZ2 SuperMimic-MoE] policy: {args.policy}")
     print(f"[XZ2 SuperMimic-MoE] scene: {args.scene}")
-    print("[XZ2 SuperMimic-MoE] 5x45 history, 50 Hz control / 200 Hz physics")
+    print(
+        f"[XZ2 SuperMimic-MoE] 5x{policy.frame_dim} history, 50 Hz control / 200 Hz physics"
+    )
     try:
         if args.gamepad:
             try:
@@ -173,7 +182,14 @@ def main() -> None:
                 policy.reset()
                 reset_requested = False
             command = np.clip(command, -1.0, 1.0).astype(np.float32)
-            frame = build_observation(io, command, policy.last_action)
+            frame = build_observation(
+                io,
+                command,
+                policy.last_action,
+                episode_step=policy.episode_step,
+                period=policy.period,
+                threshold=policy.threshold,
+            )
             action = policy.step(frame)
             io.send_target(io.action_offset + io.action_scale * action)
             io.step()

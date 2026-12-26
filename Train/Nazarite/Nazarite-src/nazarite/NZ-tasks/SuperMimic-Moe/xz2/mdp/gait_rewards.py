@@ -33,7 +33,7 @@ def gait_reward_terms(task, state, next_state):
 
 
 def posture_reward(task, state, next_state):
-    """严格采用xz2_ppo的逐关节标准差与速度分段。"""
+    """严格采用go2_ppo的逐关节标准差与速度分段。"""
     cfg = task.cfg.reward.posture
     magnitude = state.command[:, :2].norm(dim=-1) + state.command[:, 2].abs()
     standing = magnitude < cfg.walking_threshold

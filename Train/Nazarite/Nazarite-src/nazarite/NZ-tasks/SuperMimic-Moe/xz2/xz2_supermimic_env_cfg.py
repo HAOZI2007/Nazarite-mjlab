@@ -50,7 +50,7 @@ def make_xz2_supermimic_env_cfg(
             ),
             secondary=ContactMatch(mode="body", pattern="terrain"),
             fields=("found", "force"), reduce="none", num_slots=1,
-            history_length=2 * cfg.control.decimation,
+            history_length=1,
         ),
         ContactSensorCfg(
             name="self_collision",

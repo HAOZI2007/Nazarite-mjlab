@@ -25,6 +25,8 @@ class SuperMimicTrainConfig:
     """覆盖任务及网络随机种子。"""
     max_iterations: int | None = None
     """覆盖runner目标总轮数；未指定时沿用配置，续训仍解释为目标总轮数。"""
+    lr_decay_iterations: int | None = None
+    """余弦学习率降至最低比例时的轮次，独立于训练停止轮次。"""
     save_interval: int | None = None
     """覆盖runner保存间隔；最后一轮也保存，塌缩护栏预警时跳过该保存点。"""
     log_interval: int | None = None

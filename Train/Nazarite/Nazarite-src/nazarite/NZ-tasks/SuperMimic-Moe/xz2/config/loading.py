@@ -4,8 +4,8 @@
     读取训练／播放配置快照，并覆盖分层配置字段。
 """
 
-from copy import deepcopy
 import json
+from copy import deepcopy
 from pathlib import Path
 
 
@@ -21,6 +21,16 @@ def _merge_mapping(defaults: dict, values: dict) -> dict:
 
 def apply_settings(target, values: dict, *, replace_mappings: bool = False) -> None:
     """按现有字段结构覆盖；局部字典合并，完整快照替换字典。"""
+    env = values.get("env")
+    if (
+        isinstance(env, dict)
+        and env.get("num_observations") == 45
+        and env.get("num_critic_obs") == 261
+    ):
+        raise ValueError(
+            "Legacy 45-D XZ2 checkpoints use a different observation order and rewards. "
+            "Start a new 47-D training run without the old task_config.json."
+        )
     for name, value in values.items():
         if name == "stance" and isinstance(value, dict) and "precompensation" in value:
             raise ValueError(

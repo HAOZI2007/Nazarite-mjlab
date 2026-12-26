@@ -9,17 +9,27 @@ from pathlib import Path
 import numpy as np
 import onnxruntime as ort
 
-FRAME_DIM = 45
+LEGACY_FRAME_DIM = 45
+FRAME_DIM = 47
 HISTORY_LENGTH = 5
 OBS_DIM = FRAME_DIM * HISTORY_LENGTH
 ACTION_DIM = 12
-OBSERVATION_LAYOUT_NAMES = [
+LEGACY_LAYOUT = [
     "base_angular_velocity_body",
     "projected_gravity_body",
     "velocity_command_body_xy_world_yaw",
     "joint_position_offset_with_encoder_bias",
     "joint_velocity",
     "previous_unscaled_action",
+]
+OBSERVATION_LAYOUT_NAMES = [
+    "base_angular_velocity_body",
+    "projected_gravity_body",
+    "joint_position_offset_with_encoder_bias",
+    "joint_velocity",
+    "previous_unscaled_action",
+    "velocity_command_body_xy_world_yaw",
+    "gait_phase_sin_cos",
 ]
 
 
@@ -36,11 +46,16 @@ class SuperMimicMoEPolicy:
         inputs, outputs = self.session.get_inputs(), self.session.get_outputs()
         if len(inputs) != 1 or len(outputs) != 1:
             raise ValueError("SuperMimic policy must have one input and one output")
-        if inputs[0].shape[-1] != OBS_DIM or outputs[0].shape[-1] != ACTION_DIM:
+        width = inputs[0].shape[-1]
+        if (
+            width not in (OBS_DIM, LEGACY_FRAME_DIM * HISTORY_LENGTH)
+            or outputs[0].shape[-1] != ACTION_DIM
+        ):
             raise ValueError(
-                f"Expected {OBS_DIM}-to-{ACTION_DIM} ONNX contract, got "
+                f"Expected 225 or {OBS_DIM} inputs and {ACTION_DIM} actions, got "
                 f"{inputs[0].shape}-to-{outputs[0].shape}"
             )
+        self.frame_dim = width // HISTORY_LENGTH
         self.input_name = inputs[0].name
         self.output_name = outputs[0].name
         metadata = self.session.get_modelmeta().custom_metadata_map
@@ -58,24 +73,59 @@ class SuperMimicMoEPolicy:
         exported_layout = metadata.get("observation_layout")
         if exported_layout is not None:
             layout_names = [item["name"] for item in json.loads(exported_layout)]
-            if layout_names != OBSERVATION_LAYOUT_NAMES:
+            expected = (
+                OBSERVATION_LAYOUT_NAMES
+                if self.frame_dim == FRAME_DIM
+                else LEGACY_LAYOUT
+            )
+            if layout_names != expected:
                 raise ValueError(
                     "SuperMimic policy observation order does not match XZ2"
                 )
         exported_joints = metadata.get("joint_names")
         if exported_joints is not None and json.loads(exported_joints) != joint_names:
             raise ValueError("SuperMimic policy joint order does not match XZ2")
+        # Older exports without scale metadata used 0.25 for all twelve joints.
+        self.action_scales = np.asarray(
+            json.loads(metadata["action_scales"])
+            if "action_scales" in metadata
+            else [0.25] * ACTION_DIM,
+            dtype=np.float32,
+        )
+        if (
+            self.action_scales.shape != (ACTION_DIM,)
+            or not np.isfinite(self.action_scales).all()
+            or (self.action_scales <= 0).any()
+        ):
+            raise ValueError("Expected 12 finite positive XZ2 action scales")
+        phase = json.loads(metadata.get("gait_phase", "{}"))
+        self.period = (
+            float(phase.get("period_seconds", 0.6))
+            if self.frame_dim == FRAME_DIM
+            else None
+        )
+        self.threshold = (
+            float(phase.get("standing_command_threshold", 0.1))
+            if self.frame_dim == FRAME_DIM
+            else 0.1
+        )
+        if self.period is not None and (
+            not np.isfinite(self.period) or self.period <= 0
+        ):
+            raise ValueError("Invalid gait period")
+        self.episode_step = 0
         self.history: np.ndarray | None = None
         self.last_action = np.zeros(ACTION_DIM, dtype=np.float32)
 
     def reset(self) -> None:
+        self.episode_step = 0
         self.history = None
         self.last_action.fill(0.0)
 
     def step(self, frame: np.ndarray) -> np.ndarray:
         frame = np.asarray(frame, dtype=np.float32)
-        if frame.shape != (FRAME_DIM,) or not np.isfinite(frame).all():
-            raise ValueError(f"SuperMimic frame must be finite and {(FRAME_DIM,)}")
+        if frame.shape != (self.frame_dim,) or not np.isfinite(frame).all():
+            raise ValueError(f"SuperMimic frame must be finite and {(self.frame_dim,)}")
         if self.history is None:
             self.history = np.repeat(frame[None, :], HISTORY_LENGTH, axis=0)
         else:
@@ -83,10 +133,11 @@ class SuperMimicMoEPolicy:
             self.history[-1] = frame
         result = self.session.run(
             [self.output_name],
-            {self.input_name: self.history.reshape(1, OBS_DIM)},
+            {self.input_name: self.history.reshape(1, -1)},
         )
         action = np.asarray(result[0][0], dtype=np.float32)
         if action.shape != (ACTION_DIM,) or not np.isfinite(action).all():
             raise FloatingPointError("SuperMimic-MoE policy returned an invalid action")
+        self.episode_step += 1
         self.last_action = action.copy()
         return self.last_action

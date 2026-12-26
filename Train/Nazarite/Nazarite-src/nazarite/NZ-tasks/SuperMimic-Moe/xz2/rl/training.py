@@ -46,6 +46,10 @@ def _resolve_task_config(task_id: str, args: SuperMimicTrainConfig):
         complete = snapshot or sections.issubset(settings)
         _apply_settings(cfg, settings, replace_mappings=complete)
     cfg.terrain.mode = TASK_MODES[task_id]
+    if args.lr_decay_iterations is not None:
+        cfg.algo.lr_decay_iterations = args.lr_decay_iterations
+    if cfg.algo.lr_decay_iterations <= 0:
+        raise ValueError("lr_decay_iterations must be positive")
     for field, value in (("num_envs", args.num_envs), ("seed", args.seed)):
         if value is not None:
             setattr(cfg.env, field, value)
@@ -108,8 +112,14 @@ def launch_training(task_id: str, args: SuperMimicTrainConfig) -> Path:
         if torch.device(device).type == "cuda":
             torch.cuda.synchronize(device)
         timing.record_wall("initialization", time.perf_counter() - entry_started)
+        real_avg = cfg.env.num_envs * cfg.algo.collect_steps
+        imag_steps = cfg.algo.imag_batch * cfg.algo.horizon if runtime.enable_control_updates else 0
+        wm_windows = cfg.algo.wm_batch * cfg.algo.wm_updates
         print(f"[INFO] SuperMimic {cfg.algorithm} training: envs={cfg.env.num_envs}, "
               f"collect_avg={cfg.algo.collect_steps:g}, utd={1.0 / cfg.algo.collect_steps:g}, "
+              f"real_avg={real_avg:g}, imag_steps_per_real={imag_steps / real_avg:g}, "
+              f"wm_windows_per_real={wm_windows / real_avg:g}, "
+              f"lr_decay_iterations={cfg.algo.lr_decay_iterations}, "
               f"wm_batch={cfg.algo.wm_batch}, imag_batch={cfg.algo.imag_batch}, "
               f"replay={cfg.algo.replay_capacity}, compile={cfg.algo.compile_imagination}, "
               f"imag_microbatch={execution.imag_microbatch}, critic_microbatch={execution.critic_microbatch}, "

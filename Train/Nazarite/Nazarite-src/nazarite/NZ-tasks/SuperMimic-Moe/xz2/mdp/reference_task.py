@@ -10,6 +10,7 @@ from torch import Tensor
 from ...common.supermimic.compilation import compile_kernel
 from ...common.supermimic.interfaces import AlgorithmSpec, TaskState
 from .commands import advance_commands, heading_command, sample_commands
+from .gait_rewards import gait_phase
 from .reference_kinematics import XZ2Kinematics
 from .reference_rewards import reference_reward_terms
 from .reference_rotations import mat_to_quat, mv3, quat_to_mat
@@ -29,6 +30,7 @@ from .reference_state import (
     PHYSICAL_DIM,
     POSE,
     ROBOT_STATE,
+    SELF_COLLISION_FORCE,
     VELOCITY_HEADING,
     body_planar_velocity,
     body_vertical_velocity,
@@ -88,43 +90,48 @@ class XZ2ReferenceTaskModel:
         )
         self.dynamics = ResidualDynamics(self.dt, cfg.control.decimation)
         self.kinematics = XZ2Kinematics(device=str(self.device))
-        self.observation_term_dims = type(self).observation_term_dims
+        self.observation_term_dims = type(self).observation_term_dims + (
+            (2,) if cfg.experiment.actor_phase else ()
+        )
+        if (
+            sum(self.observation_term_dims) != cfg.env.num_observations
+            or cfg.env.num_critic_obs != 262
+        ):
+            raise ValueError(
+                "XZ2 observation dimensions disagree with the gait phase or critic layout"
+            )
         self.default_joint_pos = torch.as_tensor(
             default_joint_pos, device=self.device, dtype=torch.float32
         ).clone()
         self.joint_limits = torch.as_tensor(
             joint_limits, device=self.device, dtype=torch.float32
         ).clone()
+        self.posture_std = self.default_joint_pos.new_tensor(
+            [
+                [
+                    getattr(cfg.reward.posture, name)[joint.split("_")[1]]
+                    for joint in JOINT_NAMES
+                ]
+                for name in ("std_standing", "std_walking", "std_running")
+            ]
+        )
+        self.gait_offsets = self.default_joint_pos.new_tensor(
+            [cfg.reward.gait.offsets[name] for name in FOOT_NAMES]
+        )
         # 指定参考提交target/terrain.py的前移11×7网格，顺序为x主序、y次序。
         xs = -0.42 + 0.12 * torch.arange(11, device=self.device)
         ys = -0.36 + 0.12 * torch.arange(7, device=self.device)
         self.scan_points = torch.stack(
             torch.meshgrid(xs, ys, indexing="ij"), -1
         ).reshape(-1, 2)
-        reward_x = torch.linspace(
-            cfg.reward.base_height_x_range[0],
-            cfg.reward.base_height_x_range[1],
-            5,
-            device=self.device,
-        )
-        reward_y = torch.linspace(
-            cfg.reward.base_height_y_range[0],
-            cfg.reward.base_height_y_range[1],
-            5,
-            device=self.device,
-        )
-        self.base_height_scan_points = torch.stack(
-            torch.meshgrid(reward_x, reward_y, indexing="ij"), -1
-        ).reshape(-1, 2)
         noise = cfg.noise.noise_scales
         self.noise_amplitude = (
             self.default_joint_pos.new_tensor(
-                (noise.base_ang_vel * 0.25,) * 3
+                (noise.base_ang_vel,) * 3
                 + (noise.projected_gravity,) * 3
-                + (0.0,) * 3
                 + (noise.joint_pos,) * 12
-                + (noise.joint_vel * 0.05,) * 12
-                + (0.0,) * 12
+                + (noise.joint_vel,) * 12
+                + (0.0,) * (17 if cfg.experiment.actor_phase else 15)
             )
             * cfg.noise.noise_level
         )
@@ -365,21 +372,6 @@ class XZ2ReferenceTaskModel:
     def base_height(self, state: TaskState) -> Tensor:
         return state.physical[:, 0]
 
-    def base_height_above_scan(self, state: TaskState) -> Tensor:
-        """Estimate ground height from the same local crop used by the MDP reward."""
-        position, yaw = state.physical[:, POSE][:, :2], self.yaw(state)
-        x, y = self.base_height_scan_points.unbind(-1)
-        points = torch.stack(
-            (
-                yaw.cos()[:, None] * x - yaw.sin()[:, None] * y,
-                yaw.sin()[:, None] * x + yaw.cos()[:, None] * y,
-            ),
-            -1,
-        )
-        ground = self.surface_height(position[:, None] + points).mean(-1)
-        center_ground = self.surface_height(position)
-        return state.physical[:, HEIGHT].squeeze(-1) + center_ground - ground
-
     def yaw(self, state: TaskState) -> Tensor:
         return state.physical[:, 72]
 
@@ -485,9 +477,12 @@ class XZ2ReferenceTaskModel:
 
     def privileged_from_scan(self, state: TaskState, scan: Tensor) -> Tensor:
         """复用地形数值，价值分支仍只保留机身高度导数。"""
+        phase = 2 * torch.pi * gait_phase(state, self.dt, self.cfg.reward.gait.period)
         heading_error = state.memory[:, HEADING_TARGET] - self.yaw(state)
         task_features = torch.cat(
             (
+                phase.sin()[:, None],
+                phase.cos()[:, None],
                 heading_error.sin()[:, None],
                 heading_error.cos()[:, None],
                 state.memory[:, STANDING : FORWARD + 1],
@@ -503,7 +498,9 @@ class XZ2ReferenceTaskModel:
         scan = state.physical[:, HEIGHT] + (scan - state.physical[:, HEIGHT]).detach()
         return torch.cat(
             (
-                self.physical_features(state),
+                # 自碰撞力仅供 XZ2 世界模型使用，Critic 保留来源的物理特征。
+                state.physical[:, ROBOT_STATE],
+                state.physical[:, AUXILIARY.start : SELF_COLLISION_FORCE.start],
                 state.memory[:, PREVIOUS_ACTION],
                 state.command,
                 state.memory[:, COMMAND_TIMER, None],
@@ -518,12 +515,12 @@ class XZ2ReferenceTaskModel:
         physical = state.physical
         observation = torch.cat(
             (
-                physical[:, ANGULAR_BODY] * 0.25,
+                physical[:, ANGULAR_BODY],
                 physical[:, GRAVITY],
-                state.command * state.command.new_tensor((0.5, 1.0, 1.0)),
                 physical[:, JOINT_OFFSET] + state.context[:, CONTEXT_ENCODER_BIAS],
-                physical[:, JOINT_VELOCITY] * 0.05,
+                physical[:, JOINT_VELOCITY],
                 state.memory[:, PREVIOUS_ACTION],
+                state.command,
             ),
             -1,
         )
@@ -533,6 +530,18 @@ class XZ2ReferenceTaskModel:
                 observation
                 + (2 * torch.rand_like(observation) - 1) * self.noise_amplitude[:45]
             )
+        if self.cfg.experiment.actor_phase:
+            phase = (
+                2 * torch.pi * gait_phase(state, self.dt, self.cfg.reward.gait.period)
+            )
+            moving = (
+                state.command[:, :2].norm(dim=-1) + state.command[:, 2].abs()
+                > self.cfg.reward.gait.command_threshold
+            )
+            phase_features = (
+                torch.stack((phase.sin(), phase.cos()), -1) * moving[:, None]
+            )
+            observation = torch.cat((observation, phase_features), -1)
         return observation
 
     # ---------- 命令及确定性记忆 ----------
@@ -594,8 +603,8 @@ class XZ2ReferenceTaskModel:
                 next_physical[:, CONTACT_FOUND]
                 if self.cfg.experiment.contact_source == "model"
                 else torch.sigmoid(
-                    (self.cfg.reward.contact_height - self.feet_height(next_physical))
-                    / self.cfg.reward.contact_softness
+                    (self.cfg.reward.gait.contact_height - self.feet_height(next_physical))
+                    / self.cfg.reward.gait.contact_softness
                 )
             )
             previous = state.memory[:, CONTACT]
