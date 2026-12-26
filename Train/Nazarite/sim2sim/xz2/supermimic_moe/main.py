@@ -22,24 +22,6 @@ from sim2sim.xz2.supermimic_moe.policy import SuperMimicMoEPolicy
 
 DEFAULT_POLICY = ROOT / "sim2sim/xz2/supermimic-moe/policy.onnx"
 SCENE = ROOT / "sim2sim/assets/Robocon2027.xml"
-DEFAULT_Q = np.array(
-    [
-        0.0, 0.97798, -1.84901,
-        0.0, 0.97798, -1.83671,
-        0.0, 0.97798, -1.84941,
-        0.0, 0.97798, -1.84096,
-    ], dtype=np.float32,
-)
-STANCE_PRECOMP = np.array(
-    [
-        -0.087352, 0.005355, 0.188226,
-        0.079653, 0.002688, 0.172617,
-        0.078949, 0.006271, 0.175870,
-        -0.085212, 0.003527, 0.185149,
-    ],
-    dtype=np.float32,
-)
-ACTION_SCALE = np.full(12, 0.25, dtype=np.float32)
 FOOT_GEOM_NAMES = tuple(
     f"{leg}_foot_link_collision" for leg in ("FL", "FR", "RR", "RL")
 )
@@ -59,9 +41,6 @@ class SuperMimicXZ2IO(XZ2IO):
         self.model.actuator_gainprm[:, 0] = 35.5
         self.model.actuator_biasprm[:, 1] = -35.5
         self.model.actuator_biasprm[:, 2] = -1.8
-        self.default_q = DEFAULT_Q.copy()
-        self.action_offset = DEFAULT_Q + STANCE_PRECOMP
-        self.action_scale = ACTION_SCALE.copy()
         self.control_dt = CONTROL_DT
         self.decimation = DECIMATION
         self.reset()

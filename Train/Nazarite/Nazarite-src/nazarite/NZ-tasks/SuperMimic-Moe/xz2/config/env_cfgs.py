@@ -4,7 +4,6 @@ from copy import deepcopy
 
 from mjlab.envs import ManagerBasedRlEnvCfg
 
-from ..xz2_supermimic_env_cfg import make_xz2_supermimic_env_cfg
 from ..mdp.terrains import TerrainMap
 from .xz2_supermimic_config import XZ2SuperMimicCfg
 
@@ -24,6 +23,9 @@ def resolve_xz2_supermimic_cfg(
 
 
 def _make_env_cfg(play, cfg, mode, terrain_map=None) -> ManagerBasedRlEnvCfg:
+    # Avoid importing the environment while its config package is initializing.
+    from ..xz2_supermimic_env_cfg import make_xz2_supermimic_env_cfg
+
     resolved = resolve_xz2_supermimic_cfg(cfg, play=play, terrain_mode=mode)
     terrain_map = terrain_map or TerrainMap(resolved.terrain)
     env_cfg = make_xz2_supermimic_env_cfg(resolved, terrain_map=terrain_map)

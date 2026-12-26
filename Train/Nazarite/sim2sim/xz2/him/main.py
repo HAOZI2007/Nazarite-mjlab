@@ -46,23 +46,6 @@ DEFAULT_Q = np.array(
     ],
     dtype=np.float32,
 )
-ACTION_OFFSET = np.array(
-    [
-        -0.087352,
-        0.983335,
-        -1.660784,
-        0.079653,
-        0.980668,
-        -1.664093,
-        0.078949,
-        0.984251,
-        -1.673540,
-        -0.085212,
-        0.981507,
-        -1.655811,
-    ],
-    dtype=np.float32,
-)
 ACTION_SCALE = np.full(12, 0.25, dtype=np.float32)
 PHYSICS_DT = 0.005
 DECIMATION = 4
@@ -102,11 +85,13 @@ class XZ2IO(MuJoCoIO):
         self.model = spec.compile()
         self.data = mujoco.MjData(self.model)
         self.default_q = DEFAULT_Q.copy()
-        self.action_offset = ACTION_OFFSET.copy()
+        self.action_offset = self.default_q.copy()
         self.action_scale = ACTION_SCALE.copy()
         self.control_dt = CONTROL_DT
         self.decimation = DECIMATION
         joint_ids = np.array([self.model.joint(name).id for name in JOINT_NAMES])
+        # Match the encoder target bounds used in training and hardware deployment.
+        self.lower, self.upper = np.round(self.model.jnt_range[joint_ids], 6).T
         self.qpos_ids = self.model.jnt_qposadr[joint_ids].copy()
         self.qvel_ids = self.model.jnt_dofadr[joint_ids].copy()
         self.ctrl_ids = np.array(
@@ -142,7 +127,9 @@ class XZ2IO(MuJoCoIO):
         target_q = np.asarray(target_q, dtype=np.float32)
         if target_q.shape != (12,):
             raise ValueError(f"Expected 12 joint targets, got {target_q.shape}")
-        self.data.ctrl[self.ctrl_ids] = target_q
+        if not np.isfinite(target_q).all():
+            raise FloatingPointError("Nonfinite XZ2 joint target")
+        self.data.ctrl[self.ctrl_ids] = np.clip(target_q, self.lower, self.upper)
 
     def step(self) -> None:
         for _ in range(self.decimation):
@@ -186,6 +173,9 @@ def main() -> None:
         )
         return
     io = XZ2IO(args.scene, args.spawn, args.spawn_yaw)
+    if args.policy.resolve() == DEFAULT_POLICY.resolve():
+        print("[XZ2 HIM] Bundled checkpoint predates default-angle targets. "
+              "Use --policy with a newly trained model for validation.")
     policy = HIMPolicy(args.policy, joint_names=JOINT_NAMES)
     builder = HIMObservationBuilder()
     gamepad = None

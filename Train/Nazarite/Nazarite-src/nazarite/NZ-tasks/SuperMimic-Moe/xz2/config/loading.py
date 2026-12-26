@@ -22,6 +22,11 @@ def _merge_mapping(defaults: dict, values: dict) -> dict:
 def apply_settings(target, values: dict, *, replace_mappings: bool = False) -> None:
     """按现有字段结构覆盖；局部字典合并，完整快照替换字典。"""
     for name, value in values.items():
+        if name == "stance" and isinstance(value, dict) and "precompensation" in value:
+            raise ValueError(
+                "Legacy XZ2 stance compensation is incompatible with default-angle "
+                "targets. Use a new training run and its task_config.json."
+            )
         current = getattr(target, name)
         if callable(current):
             raise AttributeError(f"Configuration field is not writable: {name}")

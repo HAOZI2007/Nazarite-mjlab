@@ -10,6 +10,8 @@ from pathlib import Path
 
 import torch
 
+from nazarite.config.robot_config.xz2_cfg import xz2_joint_target_limits
+
 from ...common.supermimic.config import SuperMimicConfig
 from ...common.supermimic.export import export_policy
 from ...common.supermimic.interfaces import AlgorithmSpec
@@ -22,6 +24,7 @@ from ..mdp.state_spec import JOINT_NAMES
 def deployment_metadata(cfg, *, algorithm, actor) -> dict:
     """网络输入布局取实际策略，物理动作与任务参数取配置快照。"""
     control = cfg.control
+    limits = xz2_joint_target_limits()
     width = actor.observation_dim
     phase_enabled = width == 47
     phase_layout = [{"name": "gait_phase_sin_cos", "width": 2}] if phase_enabled else []
@@ -41,22 +44,21 @@ def deployment_metadata(cfg, *, algorithm, actor) -> dict:
         ] + phase_layout,
         "joint_names": list(JOINT_NAMES), "action_joint_names": list(JOINT_NAMES),
         "default_joint_positions": [float(cfg.init_state.default_joint[name]) for name in JOINT_NAMES],
-        "stance_precompensation": [
-            float(cfg.stance.precompensation[name]) for name in JOINT_NAMES
-        ],
         "action_scales": [
             control.action_scales[name]
             for _ in range(4)
             for name in ("hip", "thigh", "shank")
         ],
+        "joint_target_lower": [limits[name][0] for name in JOINT_NAMES],
+        "joint_target_upper": [limits[name][1] for name in JOINT_NAMES],
         "joint_target_formula": (
-            "default_joint_positions + stance_precompensation + "
-            "actions * action_scales"
+            "clip(default_joint_positions + actions * action_scales, "
+            "joint_target_lower, joint_target_upper)"
         ),
         "joint_target_coordinate": "encoder",
         "simulation_physical_target_formula": (
-            "default_joint_positions + stance_precompensation + "
-            "actions * action_scales"
+            "clip(default_joint_positions + actions * action_scales, "
+            "joint_target_lower, joint_target_upper) - encoder_bias"
         ),
         "control_dt_seconds": float(cfg.sim.timestep * cfg.control.decimation),
         "command_frame": command_frame,

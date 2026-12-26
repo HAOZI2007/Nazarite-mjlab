@@ -214,24 +214,6 @@ class XZ2SuperMimicCfg(BaseConfig):
             "RL_shank_joint": -1.84096,
         }
 
-    class stance:
-        """Static compensation calibrated for HIM's 0.306 m stance."""
-
-        precompensation = {
-            "FL_hip_joint": -0.087352,
-            "FL_thigh_joint": 0.005355,
-            "FL_shank_joint": 0.188226,
-            "FR_hip_joint": 0.079653,
-            "FR_thigh_joint": 0.002688,
-            "FR_shank_joint": 0.172617,
-            "RR_hip_joint": 0.078949,
-            "RR_thigh_joint": 0.006271,
-            "RR_shank_joint": 0.175870,
-            "RL_hip_joint": -0.085212,
-            "RL_thigh_joint": 0.003527,
-            "RL_shank_joint": 0.185149,
-        }
-
     class terrain:
         """Ri-5036 HIM地形；难度采用XZ2 HIM行走表现课程。"""
 

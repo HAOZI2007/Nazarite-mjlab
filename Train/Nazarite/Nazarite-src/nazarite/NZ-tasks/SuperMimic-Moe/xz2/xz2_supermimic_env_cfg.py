@@ -15,7 +15,7 @@ from mjlab.sim import MujocoCfg, SimulationCfg
 from mjlab.viewer import ViewerConfig
 
 from nazarite.config.robot_config.xz2_cfg import (
-    XZ2_BASE_BODY, XZ2_FOOT_GEOMS, get_xz2_cfg,
+    XZ2_BASE_BODY, XZ2_FOOT_GEOMS, get_xz2_cfg, xz2_joint_target_limits,
 )
 from .config.xz2_supermimic_config import XZ2SuperMimicCfg
 from .mdp.terrains import TerrainMap
@@ -77,14 +77,10 @@ def make_xz2_supermimic_env_cfg(
         rf".*_{joint}_joint": value
         for joint, value in cfg.control.action_scales.items()
     }
-    stance_targets = {
-        name: value + cfg.stance.precompensation[name]
-        for name, value in cfg.init_state.default_joint.items()
-    }
     actions = {
         "joint_pos": JointPositionActionCfg(
             entity_name="robot", actuator_names=(".*",),
-            use_default_offset=False, scale=scale, offset=stance_targets,
+            use_default_offset=True, scale=scale, clip=xz2_joint_target_limits(),
         ),
     }
     events = {

@@ -17,6 +17,15 @@ From `Train/Nazarite`, launch the flat task with
 For rough terrain, use `Nazarite-XZ2-SuperMimic-Rough`. Reduce `--num-envs`
 for smaller GPUs.
 
+## Joint commands
+
+The actor output and previous-action observation are unscaled and unclipped.
+For each joint, apply the action scale and add the default joint angle, then
+clamp the encoder target to the XZ2 XML bounds. MjLab subtracts the randomized
+encoder bias after this clamp. Zero action commands the default pose. Retrain
+before deploying with this mapping. Old compensated checkpoints use a different
+action origin.
+
 ## Configuration
 
 The defaults are defined in `config/xz2_supermimic_config.py`. This is the

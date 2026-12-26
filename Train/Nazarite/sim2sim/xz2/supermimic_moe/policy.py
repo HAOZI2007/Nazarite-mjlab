@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -43,6 +44,12 @@ class SuperMimicMoEPolicy:
         self.input_name = inputs[0].name
         self.output_name = outputs[0].name
         metadata = self.session.get_modelmeta().custom_metadata_map
+        if "stance_precompensation" in metadata or "joint_target_lower" not in metadata:
+            warnings.warn(
+                "This model predates default-angle targets or lacks target limits. "
+                "Use a newly trained model for validation.",
+                stacklevel=2,
+            )
         if (
             json.loads(metadata.get("history_order", '""'))
             != "frame_major_oldest_first"
@@ -81,5 +88,5 @@ class SuperMimicMoEPolicy:
         action = np.asarray(result[0][0], dtype=np.float32)
         if action.shape != (ACTION_DIM,) or not np.isfinite(action).all():
             raise FloatingPointError("SuperMimic-MoE policy returned an invalid action")
-        self.last_action = np.clip(action, -10.0, 10.0).astype(np.float32, copy=True)
+        self.last_action = action.copy()
         return self.last_action

@@ -38,7 +38,6 @@ from mjlab.tasks.velocity import mdp as velocity_mdp
 from mjlab.tasks.velocity.mdp import UniformVelocityCommandCfg
 from mjlab.terrains import TerrainEntityCfg
 from mjlab.terrains.terrain_generator import TerrainGeneratorCfg
-from mjlab.utils.lab_api.string import resolve_matching_names_values
 from mjlab.utils.noise import UniformNoiseCfg as Unoise
 from mjlab.viewer import ViewerConfig
 from nazarite.config.robot_config.xz2_cfg import (
@@ -46,8 +45,8 @@ from nazarite.config.robot_config.xz2_cfg import (
     XZ2_BASE_BODY,
     XZ2_FOOT_GEOMS,
     XZ2_FOOT_SITES,
-    XZ2_INIT_STATE,
     get_xz2_cfg,
+    xz2_joint_target_limits,
 )
 from nazarite.HIM.xz2 import course as him_course
 from nazarite.HIM.xz2 import metrics as local_metrics
@@ -121,25 +120,6 @@ XZ2_HIM_BASE_CONTACT_LOAD_STEPS = max(
 XZ2_HIM_OBS_DELAY_MAX_LAG = 2
 XZ2_HIM_OBS_DELAY_HOLD_PROB = 0.3
 XZ2_HIM_OBS_DELAY_UPDATE_PERIOD = 10
-# XZ2-specific inverse-static PD compensation calibrated by iterating the
-# position-servo fixed point at the 50% rear-bias stance in the HIM physics
-# scene. These offsets hold the configured joint pose while the trunk settles
-# level at 0.306 m; they also account for the small hip torques needed to keep
-# the feet from splaying under the asymmetric leg geometry.
-XZ2_HIM_STANCE_PRECOMPENSATION = {
-    "FL_hip_joint": -0.087352,
-    "FL_thigh_joint": 0.005355,
-    "FR_hip_joint": 0.079653,
-    "FR_thigh_joint": 0.002688,
-    "RR_hip_joint": 0.078949,
-    "RR_thigh_joint": 0.006271,
-    "RL_hip_joint": -0.085212,
-    "RL_thigh_joint": 0.003527,
-    "FL_shank_joint": 0.188226,
-    "FR_shank_joint": 0.172617,
-    "RR_shank_joint": 0.175870,
-    "RL_shank_joint": 0.185149,
-}
 XZ2_HIM_JOINT_NAMES = tuple(
     f"{leg}_{part}_joint"
     for leg in ("FL", "FR", "RR", "RL")
@@ -147,19 +127,6 @@ XZ2_HIM_JOINT_NAMES = tuple(
 )
 
 
-def _standing_servo_targets() -> dict[str, float]:
-    """Absolute servo position targets that hold XZ2_INIT_STATE exactly."""
-    init_joint_pos = XZ2_INIT_STATE.joint_pos
-    if init_joint_pos is None:
-        raise ValueError("XZ2_INIT_STATE.joint_pos must list the twelve leg joints.")
-    _, names, base = resolve_matching_names_values(init_joint_pos, XZ2_HIM_JOINT_NAMES)
-    return {
-        name: value + XZ2_HIM_STANCE_PRECOMPENSATION[name]
-        for name, value in zip(names, base, strict=True)
-    }
-
-
-XZ2_HIM_STANCE_TARGET = _standing_servo_targets()
 # The base HIM task keeps its locomotion terrain types. WMP courses
 # below have a separate configuration and are selected only by the teacher.
 # Difficulty climbs along ten rows; the last row reaches the 300 mm wall.
@@ -182,7 +149,7 @@ XZ2_HIM_POSE_WEIGHT = 0.20
 # Additional small-error curvature during straight/near-straight commands.
 XZ2_HIM_NEAR_ZERO_YAW_RATE_WEIGHT = -1.0
 XZ2_HIM_NEAR_ZERO_YAW_RATE_COMMAND_THRESHOLD = 0.1  # rad/s, inclusive
-# Pose is measured from XZ2_INIT_STATE, independently of servo precompensation.
+# Pose rewards and zero-action targets share the default joint angles.
 XZ2_HIM_POSE_STD_STANDING = {
     ".*_hip_joint": 0.10,
     ".*_thigh_joint": 0.20,
@@ -525,11 +492,8 @@ def _build_xz2_env(
             entity_name="robot",
             actuator_names=(".*",),
             scale=XZ2_ACTION_SCALE,
-            # The zero action must hold the standing pose, and holding it costs
-            # a steady-state servo error, so the target is the pre-compensated
-            # table rather than the bare init pose.
-            use_default_offset=False,
-            offset=XZ2_HIM_STANCE_TARGET,
+            use_default_offset=True,
+            clip=xz2_joint_target_limits(),
         )
     }
     commands: dict[str, CommandTermCfg] = {

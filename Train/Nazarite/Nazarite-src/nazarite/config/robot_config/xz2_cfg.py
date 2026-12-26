@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from pathlib import Path
+from xml.etree import ElementTree
 
 import mujoco
 
@@ -108,6 +109,17 @@ XZ2_ACTION_SCALE = {
     r".*_thigh_joint": 0.25,
     r".*_shank_joint": 0.25,
 }
+
+
+def xz2_joint_target_limits() -> dict[str, tuple[float, float]]:
+    """Encoder target bounds in radians, matching the six-decimal deployment table."""
+    root = ElementTree.parse(XZ2_XML)
+    limits = {}
+    for joint in root.findall("./worldbody//joint"):
+        lower, upper = map(float, joint.attrib["range"].split())
+        limits[joint.attrib["name"]] = (round(lower, 6), round(upper, 6))
+    return limits
+
 
 # Preserve the stance used before the 50% rear-bias pose update.
 XZ2_INIT_JOINT_POS_BACKUP_2026_12_08 = {

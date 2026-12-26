@@ -55,7 +55,7 @@ class RslRlHimRunnerCfg(RslRlOnPolicyRunnerCfg):
         default_factory=lambda: RslRlModelCfg(hidden_dims=(512, 256, 128))
     )
     algorithm: RslRlHimAlgorithmCfg = field(default_factory=RslRlHimAlgorithmCfg)  # pyright: ignore[reportIncompatibleVariableOverride]
-    class_name: str = "nazarite.HIM.common.rl.runner:HIMOnPolicyRunner"
+    class_name: str = "nazarite.HIM.xz2.runner:XZ2HIMOnPolicyRunner"
     experiment_name: str = "xz2_him_complex"
     num_steps_per_env: int = 100
     max_iterations: int = 100_000
