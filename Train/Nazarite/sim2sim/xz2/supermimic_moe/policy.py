@@ -98,6 +98,31 @@ class SuperMimicMoEPolicy:
             or (self.action_scales <= 0).any()
         ):
             raise ValueError("Expected 12 finite positive XZ2 action scales")
+        self.velocity_limit = json.loads(
+            metadata.get("joint_velocity_limit_rad_s", "null")
+        )
+        if self.velocity_limit is not None and (
+            not np.isfinite(self.velocity_limit) or self.velocity_limit <= 0
+        ):
+            raise ValueError("Expected a finite positive joint velocity limit")
+        self.joint_gains = None
+        if "joint_stiffness" in metadata or "joint_damping" in metadata:
+            gains = np.asarray(
+                [
+                    json.loads(metadata[key])
+                    for key in ("joint_stiffness", "joint_damping")
+                ],
+                dtype=np.float64,
+            )
+            if (
+                gains.shape != (2, ACTION_DIM)
+                or not np.isfinite(gains).all()
+                or (gains < 0).any()
+            ):
+                raise ValueError(
+                    "Expected 12 finite non-negative stiffness and damping gains"
+                )
+            self.joint_gains = gains
         phase = json.loads(metadata.get("gait_phase", "{}"))
         self.period = (
             float(phase.get("period_seconds", 0.6))
@@ -135,7 +160,7 @@ class SuperMimicMoEPolicy:
             [self.output_name],
             {self.input_name: self.history.reshape(1, -1)},
         )
-        action = np.asarray(result[0][0], dtype=np.float32)
+        action = np.asarray(result[0], dtype=np.float32)[0]
         if action.shape != (ACTION_DIM,) or not np.isfinite(action).all():
             raise FloatingPointError("SuperMimic-MoE policy returned an invalid action")
         self.episode_step += 1

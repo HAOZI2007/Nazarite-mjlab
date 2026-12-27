@@ -15,13 +15,27 @@ same-step body velocity.
 Each frame contains body angular velocity (3), projected gravity (3), biased
 joint position offsets (12), joint velocities (12), previous raw action (12),
 velocity command (3), and sine and cosine of gait phase (2). The phase clock
-runs continuously with a 0.6 s period. Both actor phase values are zero when
-the planar command norm plus absolute yaw command is at most 0.1. The 262-D
-critic always receives the phase. Only the world model uses self-collision force.
+runs continuously with a 0.6 s period. When the latest planar command norm
+plus absolute yaw command is at most 0.1, the actor masks both phase features
+in all five frames before normalization. This also applies to velocity
+estimation, normalization statistics and exported policies. The 262-D critic
+keeps its phase clock.
 
-Both tasks use the 22 Go2 reference reward terms and scales. Gait offsets
-follow foot names in XZ2 order. Start a fresh run for these observations.
-Older 45-D checkpoints have different input shapes and preprocessing.
+The world model consumes 239 features and predicts 80 values. It retains foot
+friction, base COM offsets and encoder biases. Randomized masses, PD gains
+and torque limits remain in the simulator. The model no longer receives those
+49 parameters or predicts self-collision force. Physical collisions still
+apply. The packed transition has 129 physical, 42 memory, 3 command and 28
+context values. Loading an older 47-D checkpoint for training rebuilds the
+world model and starts a new warmup. Old 47-D policies retain their original
+phase handling and speed behavior for playback.
+
+Both tasks use 23 reward terms. For longitudinal commands with absolute value
+above 0.1 m/s, the stuck penalty rate is
+\`-sigmoid((0.1 - sign(command_x) * body_vx) / 0.05)\`. Real and imagined steps
+use the same formula. Standing, pure side steps and turns in place are exempt.
+Standing commands are sampled with probability 0.15 on eligible episodes.
+Directed obstacle episodes remain forward-only.
 
 From `Train/Nazarite`, launch the flat task with
 `uv run python Nazarite-src/scripts/train_xz2_supermimic.py Nazarite-XZ2-SuperMimic-Flat --device cuda:0 --num-envs 1024`.
@@ -29,6 +43,21 @@ For rough terrain, use `Nazarite-XZ2-SuperMimic-Rough`. Reduce `--num-envs`
 for smaller GPUs.
 
 ## Joint commands
+
+The task's control section sets the nominal hip and thigh gains to 32.5/1.9
+and shank gains to 35.5/1.8. Startup randomization scales these gains and the
+31.7 N·m nominal torque limit. The position command delay is sampled every
+four physics steps, from zero to three 5 ms steps, with hold probability zero.
+On reset, only the affected rows receive a fresh delay history seeded with
+the zero-action target. This leaves the other rows' delay clocks unchanged.
+The soft position limit factor is 0.95.
+
+After each implicitfast step the robot caps all twelve hinge speeds at
+15 rad/s and corrects the excess angle integrated during that step. This
+kinematic cap also affects externally driven motion. The model constrains
+predicted speeds and joint travel over each 20 ms control interval. Sim2sim
+reads nominal gains and the cap from new exports, without training-time delay
+randomization.
 
 The actor output and previous-action observation are unscaled and unclipped.
 The default scales per leg are 0.25 for hip, 0.5 for thigh and 0.5 for shank.
@@ -91,9 +120,41 @@ override, for example:
 The selected task ID sets the terrain mode when training starts. A checkpoint
 run automatically reads the `task_config.json` saved beside that checkpoint.
 To change obstacle geometry or terrain proportions, edit
-`mdp/terrains.py`. The high wall and transverse platform always use forward
-commands. Other Rough terrain families use the configured fraction of forward
-commands and keep omnidirectional samples for the remaining environments.
+`mdp/terrains.py`. Start a new run to use the ten-row defaults. A saved
+six-row configuration still builds six rows.
+
+### Rough terrain curriculum
+
+The eight terrain families use levels 0–9. Each environment starts at level
+0 or 1 for each family and keeps separate levels and streaks when switching
+families. Flat stays at 0. Use `--continue-run` with `--resume` to restore
+these records and sampling statistics. Playback samples tiles independently.
+
+Wall and platform episodes start facing world +X. The inverted pyramid
+(`stairs_down`) starts at the bottom, so it trains climbing. By default,
+`commands.uphill_forward_fraction` selects 70% of its episodes for the same
+directed training. The selection lasts through command resampling. Directed
+episodes use 0.3–1.0 m/s, zero lateral speed and heading correction toward
++X. Other samples retain the usual command distribution.
+
+- The body must finish at least 0.4 m beyond the far wall face without
+  bypassing the wall sideways.
+- To climb a platform or inverted staircase, the body must reach the top
+  region with at least one front and one hind foot supporting it there for
+  0.2 s continuously. Walking on after landing preserves the result.
+  A fall invalidates the episode.
+- Ramps, walls and platforms need three consecutive successes to advance
+  and four failures to drop. Stairs and random grids use two and three.
+  Ramps and ordinary terrain use distance thresholds. At level 9, mastering
+  a staircase or grid revisits level 0 with 20% probability or levels 5–9
+  otherwise. Ramps, walls and platforms stay at the top after promotion.
+
+After 160 active episodes across all environments, each reset samples a
+family in proportion to its base weight times `0.25 + 1 - success_ema`.
+The moving average starts at 0.5 and updates with weight 0.05 for each
+batch of active episodes in that family. In TensorBoard, compare
+`TerrainTraversalSuccess` (task completion), `TerrainSuccess` (survival)
+and `TerrainLevel` for the completed family.
 
 The XZ2 forward-kinematics implementation reads link transforms and joint axes
 from `nazarite/config/robot_config/xz2_cfg.py`'s MJCF. The policy history order

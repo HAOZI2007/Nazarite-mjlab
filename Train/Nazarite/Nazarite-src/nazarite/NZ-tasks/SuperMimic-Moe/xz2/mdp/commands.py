@@ -26,7 +26,9 @@ def sample_commands(cfg, context, yaw):
     forced_forward = context[:, CONTEXT_FORWARD_ONLY_TERRAIN].bool()
     standing &= ~forced_forward
     forward |= forced_forward
-    speed = command[:, 0].abs().clamp_min(cfg.forward_only_speed_range[0])
+    # 定向地块的航向目标为世界 +X，普通直行样本仍保持零偏航角速度。
+    heading = torch.where(forced_forward, torch.zeros_like(heading), heading)
+    speed = command[:, 0].abs().clamp_min(cfg.ordinary_forward_min_speed)
     speed = torch.where(
         forced_forward,
         torch.empty_like(yaw).uniform_(*cfg.forward_only_speed_range),
@@ -42,7 +44,8 @@ def sample_commands(cfg, context, yaw):
     )
     lower, upper = cfg.resampling_time
     timer = lower + (upper - lower) * torch.rand_like(yaw)
-    return command, timer, heading, standing, forward
+    # FORWARD 仅屏蔽普通直行样本的航向反馈。定向越障需保留纠偏。
+    return command, timer, heading, standing, forward & ~forced_forward
 
 
 def heading_command(cfg, command, yaw, heading, standing, forward=None):

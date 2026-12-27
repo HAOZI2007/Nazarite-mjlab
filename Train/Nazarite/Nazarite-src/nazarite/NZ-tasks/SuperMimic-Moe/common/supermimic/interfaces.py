@@ -27,6 +27,7 @@ class AlgorithmSpec:
     semantic_id: str
     history_length: int = 5
     model_id: str = "supermimic_moe_velocity_v1"
+    standing_phase_threshold: float | None = None
 
 
 

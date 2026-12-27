@@ -1,11 +1,11 @@
 # Copyright (c) 2026-2027 zh
 """内容：导出含混合专家编码器、双路归一化及动作网络的独立策略。"""
 
-from copy import deepcopy
 import json
 import os
-from pathlib import Path
 import shutil
+from copy import deepcopy
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import torch
@@ -85,7 +85,9 @@ def export_policy(actor, directory, *, iteration: int, metadata=None):
              "metadata": destination / f"policy_{iteration}.json"}
     with TemporaryDirectory(prefix=".policy_export_", dir=destination) as temporary:
         temporary = Path(temporary)
-        torch.jit.script(module).save(str(temporary / "policy.pt"))
+        # 内联子模块，避免加载器把 NZ-tasks 等含连字符的类路径解析成表达式。
+        scripted = torch.jit.freeze(torch.jit.script(module), preserved_attrs=["encode"])
+        scripted.save(str(temporary / "policy.pt"))
         _write_onnx(module, temporary / "policy.onnx", information)
         (temporary / "policy.json").write_text(json.dumps(information, ensure_ascii=False, allow_nan=False, indent=2) + "\n", encoding="utf-8")
         for kind, path in paths.items():

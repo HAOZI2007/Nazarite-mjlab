@@ -16,8 +16,7 @@ from ...common.supermimic.config import SuperMimicConfig
 from ...common.supermimic.export import export_policy
 from ...common.supermimic.interfaces import AlgorithmSpec
 from ...common.supermimic.policy import make_actor
-from ..config.loading import apply_settings, read_settings
-from ..config.xz2_supermimic_config import XZ2SuperMimicCfg
+from ..config.loading import load_inference_config
 from ..mdp.state_spec import JOINT_NAMES
 
 
@@ -62,6 +61,9 @@ def deployment_metadata(cfg, *, algorithm, actor) -> dict:
             "clip(default_joint_positions + actions * action_scales, "
             "joint_target_lower, joint_target_upper) - encoder_bias"
         ),
+        "joint_velocity_limit_rad_s": control.velocity_limit,
+        "joint_stiffness": [control.stiffness[name.split("_")[1]] for name in JOINT_NAMES],
+        "joint_damping": [control.damping[name.split("_")[1]] for name in JOINT_NAMES],
         "control_dt_seconds": float(cfg.sim.timestep * cfg.control.decimation),
         "command_frame": command_frame,
         "observation_semantics": ("blind_proprioception_and_heading_velocity_command" if cfg.reward.tracking_linear_frame == "heading"
@@ -90,6 +92,7 @@ def deployment_metadata(cfg, *, algorithm, actor) -> dict:
                 cfg.reward.gait.command_threshold if phase_enabled else None
             ),
             "standing_features": "zero",
+            "mask_entire_history": getattr(actor, "standing_phase_threshold", None) is not None,
         },
         "reference_commit": "d9eee9b3f248e5300e636c433255db2c1c3e086a",
     }
@@ -108,11 +111,9 @@ def export_checkpoint(checkpoint_path: str | Path, directory: str | Path, *, ite
     """读取检查点与同目录任务快照，导出PT/ONNX/JSON三件套。"""
     path = Path(checkpoint_path).expanduser().resolve()
     checkpoint = torch.load(path, map_location="cpu", weights_only=False)
-    settings, _ = read_settings(path.parent / "task_config.json")
-    cfg = XZ2SuperMimicCfg()
-    apply_settings(cfg, settings, replace_mappings=True)
+    cfg = load_inference_config(path.parent / "task_config.json")
     actor, algorithm = checkpoint_actor(checkpoint)
-    iteration = checkpoint["iteration"] if iteration is None else iteration
+    iteration = int(checkpoint["iteration"]) if iteration is None else iteration
     metadata = deployment_metadata(cfg, algorithm=algorithm, actor=actor)
     # 离线重建的 actor 使用 FP32；训练来源精度由检查点执行配置保留。
     metadata["source_network_precision"] = "bf16" if checkpoint["execution"]["actor_bf16"] else "fp32"

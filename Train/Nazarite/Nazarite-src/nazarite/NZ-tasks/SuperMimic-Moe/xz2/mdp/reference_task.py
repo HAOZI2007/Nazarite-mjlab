@@ -30,7 +30,6 @@ from .reference_state import (
     PHYSICAL_DIM,
     POSE,
     ROBOT_STATE,
-    SELF_COLLISION_FORCE,
     VELOCITY_HEADING,
     body_planar_velocity,
     body_vertical_velocity,
@@ -44,7 +43,6 @@ from .state_spec import (
     CONTACT,
     CONTACT_TIME,
     CONTEXT_DIM,
-    CONTEXT_DYNAMICS,
     CONTEXT_ENCODER_BIAS,
     ELAPSED_TIME,
     FOOT_NAMES,
@@ -85,10 +83,13 @@ class XZ2ReferenceTaskModel:
         self.physical_dim = PHYSICAL_DIM
         self.auxiliary = slice(AUXILIARY.start, self.physical_dim)
         self.root_quat = slice(self.physical_dim, self.physical_dim + 4)
-        self.model_input_dim = (
-            self.physical_dim + 114 + CONTEXT_DYNAMICS.stop - CONTEXT_DYNAMICS.start
+        # 物理特征（去除全局位姿）、两帧动作、仿真上下文、地形扫描。
+        self.model_input_dim = self.physical_dim - 3 + 2 * 12 + 16 + 77
+        self.dynamics = ResidualDynamics(
+            self.dt, cfg.control.decimation, cfg.control.velocity_limit
         )
-        self.dynamics = ResidualDynamics(self.dt, cfg.control.decimation)
+        if not 0 < cfg.reward.stuck_temperature < float("inf"):
+            raise ValueError("stuck_temperature must be finite and positive")
         self.kinematics = XZ2Kinematics(device=str(self.device))
         self.observation_term_dims = type(self).observation_term_dims + (
             (2,) if cfg.experiment.actor_phase else ()
@@ -144,8 +145,11 @@ class XZ2ReferenceTaskModel:
             CONTEXT_DIM,
             MEMORY_DIM,
             3,
-            "xz2_reference_velocity_v8_residual_fk_startup_dr_v1",
+            "xz2_reference_velocity_v9_limited_residual_fk",
             history_length=cfg.env.num_obs_history,
+            standing_phase_threshold=(
+                cfg.reward.gait.command_threshold if cfg.experiment.actor_phase else None
+            ),
             model_id="supermimic_moe_velocity_v1",
         )
 
@@ -156,7 +160,7 @@ class XZ2ReferenceTaskModel:
         return self.surface.height_unchecked(xy)
 
     def bind_env(self, env):
-        """在任务设备缓存FL、FR、RL、RR顺序的关节中心与足端site索引。"""
+        """在任务设备缓存FL、FR、RR、RL顺序的关节中心与足端site索引。"""
         robot = env.scene["robot"]
         hip_ids, _ = robot.find_bodies(
             tuple(f"{leg}_thigh_link" for leg in FOOT_NAMES), preserve_order=True
@@ -169,99 +173,7 @@ class XZ2ReferenceTaskModel:
         self.knee_ids = torch.as_tensor(knee_ids, dtype=torch.long, device=self.device)
         self.foot_ids = torch.as_tensor(foot_ids, dtype=torch.long, device=self.device)
         compiled = env.sim.mj_model
-        joint_ids = [compiled.joint("robot/" + name).id for name in JOINT_NAMES]
-        actuator_for_joint = {
-            int(joint): index
-            for index, joint in enumerate(compiled.actuator_trnid[:, 0])
-        }
-        self.actuator_ids = torch.tensor(
-            [actuator_for_joint[joint] for joint in joint_ids],
-            dtype=torch.long,
-            device=self.device,
-        )
-        self.dof_ids = torch.tensor(
-            compiled.jnt_dofadr[joint_ids].copy(), dtype=torch.long, device=self.device
-        )
-        self.limb_body_ids = torch.tensor(
-            [
-                compiled.body("robot/" + name.removesuffix("_joint") + "_link").id
-                for name in JOINT_NAMES
-            ],
-            dtype=torch.long,
-            device=self.device,
-        )
         self.base_body_id = compiled.body("robot/base_link").id
-        self.simulation_model = env.sim.model
-        ids = self.actuator_ids.cpu().numpy()
-        self.nominal_base_mass = torch.tensor(
-            compiled.body_mass[self.base_body_id],
-            dtype=torch.float32,
-            device=self.device,
-        )
-        self.nominal_limb_mass = torch.tensor(
-            compiled.body_mass[self.limb_body_ids.cpu().numpy()].copy(),
-            dtype=torch.float32,
-            device=self.device,
-        )
-        self.nominal_kp = torch.tensor(
-            compiled.actuator_gainprm[ids, 0].copy(),
-            dtype=torch.float32,
-            device=self.device,
-        )
-        self.nominal_kd = torch.tensor(
-            -compiled.actuator_biasprm[ids, 2].copy(),
-            dtype=torch.float32,
-            device=self.device,
-        )
-        self.nominal_effort_limit = torch.tensor(
-            compiled.actuator_forcerange[ids, 1].copy(),
-            dtype=torch.float32,
-            device=self.device,
-        )
-
-    def dynamics_context(self, ids):
-        """按真实模型参数生成固定动力学条件；名义值与归一化沿用指定heightmap实现。"""
-        mass = self.simulation_model.body_mass
-        base_mass = (
-            mass[ids, self.base_body_id, None]
-            if mass.ndim == 2
-            else mass[self.base_body_id].expand(ids.numel(), 1)
-        )
-        limb_mass = (
-            mass[ids][:, self.limb_body_ids]
-            if mass.ndim == 2
-            else mass[self.limb_body_ids].expand(ids.numel(), -1)
-        )
-        gain, bias = (
-            self.simulation_model.actuator_gainprm,
-            self.simulation_model.actuator_biasprm,
-        )
-        kp = (
-            gain[ids][:, self.actuator_ids, 0]
-            if gain.ndim == 3
-            else gain[self.actuator_ids, 0].expand(ids.numel(), -1)
-        )
-        kd = (
-            -bias[ids][:, self.actuator_ids, 2]
-            if bias.ndim == 3
-            else -bias[self.actuator_ids, 2].expand(ids.numel(), -1)
-        )
-        effort_limit = self.simulation_model.actuator_forcerange
-        effort_limit = (
-            effort_limit[ids][:, self.actuator_ids, 1]
-            if effort_limit.ndim == 3
-            else effort_limit[self.actuator_ids, 1].expand(ids.numel(), -1)
-        )
-        return torch.cat(
-            (
-                (base_mass - self.nominal_base_mass) / 1.5,
-                limb_mass / self.nominal_limb_mass - 1.0,
-                kp / self.nominal_kp - 1.0,
-                kd / self.nominal_kd - 1.0,
-                effort_limit / self.nominal_effort_limit - 1.0,
-            ),
-            -1,
-        )
 
     def configure_collection_compile(self, *, enabled: bool, backend: str):
         """仅编译张量拼接，仿真实体属性读取留在编译边界外。"""
@@ -276,7 +188,6 @@ class XZ2ReferenceTaskModel:
         data = env.scene["robot"].data
         sensor = env.scene["feet_ground_contact"].data
         history = env.scene["leg_ground_contact"].data.force_history
-        self_collision = env.scene["self_collision"].data.force_history
         momentum = env.scene["robot/root_angmom"].data
         return self._read_physical_kernel(
             data.root_link_pos_w,
@@ -295,7 +206,6 @@ class XZ2ReferenceTaskModel:
             sensor.force,
             data.actuator_force,
             history,
-            self_collision,
             momentum,
             data.root_link_quat_w,
         )
@@ -318,7 +228,6 @@ class XZ2ReferenceTaskModel:
         foot_force,
         actuator_force,
         leg_history,
-        self_collision_history,
         angular_momentum,
         quaternion,
     ):
@@ -334,9 +243,6 @@ class XZ2ReferenceTaskModel:
         ]
         height = position[:, 2:3] - self.surface_height(position[:, :2]).unsqueeze(-1)
         leg_force = leg_history.norm(dim=-1).amax(dim=(1, 2)).unsqueeze(-1)
-        self_collision_force = self_collision_history.norm(dim=-1).reshape(
-            self_collision_history.shape[0], -1
-        ).amax(dim=-1, keepdim=True)
         momentum = yaw_rotate_inverse(angular_momentum, yaw)
         return torch.cat(
             (
@@ -356,7 +262,6 @@ class XZ2ReferenceTaskModel:
                 actuator_force,
                 leg_force,
                 momentum,
-                self_collision_force,
                 quaternion,
             ),
             -1,
@@ -440,7 +345,6 @@ class XZ2ReferenceTaskModel:
                 action,
                 state.memory[:, PREVIOUS_ACTION],
                 self.simulation_context(state),
-                state.context[:, CONTEXT_DYNAMICS],
                 scan,
             ),
             -1,
@@ -459,17 +363,8 @@ class XZ2ReferenceTaskModel:
         self, state: TaskState, action: Tensor, recorded_relief: Tensor
     ) -> Tensor:
         """复用已按原边界量化的记录地形，只更新自回归高度。"""
-        scan = recorded_relief + state.physical[:, HEIGHT]
-        return torch.cat(
-            (
-                self.physical_features(state),
-                action,
-                state.memory[:, PREVIOUS_ACTION],
-                self.simulation_context(state),
-                state.context[:, CONTEXT_DYNAMICS],
-                scan,
-            ),
-            -1,
+        return self.model_input_from_scan(
+            state, action, recorded_relief + state.physical[:, HEIGHT]
         )
 
     def privileged(self, state: TaskState) -> Tensor:
@@ -498,9 +393,7 @@ class XZ2ReferenceTaskModel:
         scan = state.physical[:, HEIGHT] + (scan - state.physical[:, HEIGHT]).detach()
         return torch.cat(
             (
-                # 自碰撞力仅供 XZ2 世界模型使用，Critic 保留来源的物理特征。
-                state.physical[:, ROBOT_STATE],
-                state.physical[:, AUXILIARY.start : SELF_COLLISION_FORCE.start],
+                self.physical_features(state),
                 state.memory[:, PREVIOUS_ACTION],
                 state.command,
                 state.memory[:, COMMAND_TIMER, None],

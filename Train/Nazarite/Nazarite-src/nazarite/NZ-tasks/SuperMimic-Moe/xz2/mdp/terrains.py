@@ -225,7 +225,7 @@ def clean_look(terrain):
 
 
 class TerrainMap:
-    """Eight requested terrain families occupy columns across six difficulty rows."""
+    """Each terrain family occupies a column across the configured difficulty rows."""
 
     def __init__(self, cfg):
         self.cfg = deepcopy(cfg)
@@ -259,7 +259,7 @@ class TerrainMap:
             TerrainEntityCfg(
                 terrain_type="generator",
                 terrain_generator=deepcopy(self.generator),
-                max_init_terrain_level=None,
+                max_init_terrain_level=min(self.cfg.max_init_level, self.rows - 1),
             )
         )
 

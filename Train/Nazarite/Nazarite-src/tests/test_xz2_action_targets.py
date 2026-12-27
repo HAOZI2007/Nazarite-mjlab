@@ -13,6 +13,7 @@ from nazarite.HIM.xz2.rl_cfg import xz2_him_runner_cfg
 MOE = "nazarite.NZ-tasks.SuperMimic-Moe.xz2"
 moe = import_module(MOE + ".config")
 NAMES = import_module(MOE + ".mdp.state_spec").JOINT_NAMES
+MOE_SCALES = [0.25, 0.5, 0.5] * 4
 DEFAULT = [
     0,
     0.97798,
@@ -87,7 +88,10 @@ def test_xz2_targets(factory):
         limit = xz2_him_runner_cfg().clip_actions
         assert limit == 10
         raw = raw.clamp(-limit, limit)
-    expected = (default + raw * 0.25).clamp(torch.tensor(LOWER), torch.tensor(UPPER))
+        scale = 0.25
+    else:
+        scale = torch.tensor(MOE_SCALES)
+    expected = (default + raw * scale).clamp(torch.tensor(LOWER), torch.tensor(UPPER))
     action.process_actions(raw)
     action.apply_actions()
     torch.testing.assert_close(action.raw_action, raw)
@@ -123,25 +127,28 @@ def test_moe_export():
     meta = module.deployment_metadata(
         cfg,
         algorithm=cfg.algo,
-        actor=SimpleNamespace(observation_dim=45, history_length=5),
+        actor=SimpleNamespace(observation_dim=47, history_length=5),
     )
     assert "stance" not in cfg.to_dict()
     assert "stance_precompensation" not in meta
     assert meta["default_joint_positions"] == DEFAULT
     assert meta["joint_target_lower"] == LOWER
     assert meta["joint_target_upper"] == UPPER
-    assert meta["action_scales"] == [0.25] * 12
+    assert meta["action_scales"] == MOE_SCALES
 
 
-def test_moe_history_preserves_large_actions():
+@pytest.mark.parametrize("frame_dim", [45, 47])
+def test_moe_history_preserves_large_actions(frame_dim):
     from sim2sim.xz2.supermimic_moe.policy import SuperMimicMoEPolicy
 
     raw = np.array([[16, -14] * 6], dtype=np.float32)
     policy = SuperMimicMoEPolicy.__new__(SuperMimicMoEPolicy)
     policy.session = SimpleNamespace(run=lambda *_: [raw])
     policy.input_name, policy.output_name = "obs", "actions"
+    policy.frame_dim = frame_dim
+    policy.episode_step = 0
     policy.history = None
-    np.testing.assert_array_equal(policy.step(np.zeros(45)), raw[0])
+    np.testing.assert_array_equal(policy.step(np.zeros(frame_dim)), raw[0])
     np.testing.assert_array_equal(policy.last_action, raw[0])
 
 

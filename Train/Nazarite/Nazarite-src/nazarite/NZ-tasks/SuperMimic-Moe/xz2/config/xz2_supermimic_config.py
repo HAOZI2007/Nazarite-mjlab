@@ -1,8 +1,9 @@
 # Copyright (c) 2026-2027 zh
-"""内容：声明指定XZ2参考模型、混合专家策略、HIM命令及二十二项奖励。"""
+"""内容：声明指定XZ2参考模型、混合专家策略、HIM命令及二十三项奖励。"""
 
 import math
 from dataclasses import dataclass
+from typing import Literal
 
 from ...common.supermimic.base_config import BaseConfig
 from ...common.supermimic.config import SuperMimicConfig
@@ -98,8 +99,8 @@ class XZ2SuperMimicCfg(BaseConfig):
 
         nconmax = None
         njmax = 300
-        broadphase = "nxn"
-        solver = "cg"
+        broadphase: Literal["nxn", "sap_tile", "sap_segmented"] = "nxn"
+        solver: Literal["newton", "cg", "pgs"] = "cg"
         timestep = 0.005
         iterations = 10
         ls_iterations = 20
@@ -174,17 +175,19 @@ class XZ2SuperMimicCfg(BaseConfig):
     class control:
         """内置位置执行器对齐 legged_wbc_mjlab XZ2；动作比例按关节类型显式设置。"""
 
-        stiffness = {"hip": 35.5, "thigh": 35.5, "shank": 35.5}
-        damping = {"hip": 1.8, "thigh": 1.8, "shank": 1.8}
+        stiffness = {"hip": 32.5, "thigh": 32.5, "shank": 35.5}
+        damping = {"hip": 1.9, "thigh": 1.9, "shank": 1.8}
         effort_limit = {"hip": 31.7, "thigh": 31.7, "shank": 31.7}
         armature = {"hip": 0.025392063, "thigh": 0.025392063, "shank": 0.025392063}
         action_scales = {"hip": 0.25, "thigh": 0.5, "shank": 0.5}
         decimation = 4
-        soft_joint_pos_limit_factor = 0.9  # 来源字段，训练实际采用 xz2_cfg.py 的 0.95。
+        soft_joint_pos_limit_factor = 0.95
+        velocity_limit: float | None = 15.0  # rad/s，物理子步和想象积分共用。
         delay_min_lag = 0
-        delay_max_lag = 4
-        delay_hold_prob = 0.5
-        delay_update_period = 10
+        delay_max_lag = 3
+        delay_hold_prob = 0.0
+        delay_update_period = 4
+        delay_per_env_phase = False
 
     class collision:
         """Mirror the MJCF values; ``xz2.xml`` remains the runtime source."""
@@ -220,7 +223,7 @@ class XZ2SuperMimicCfg(BaseConfig):
         mode = "flat"
         seed = None
         patch_size_m = (8.0, 8.0)
-        core_rows = 6
+        core_rows = 10
         num_cols = 20  # 参考值；MjLab课程模式按八种子地形实际生成八列。
         # HIM 的实体梯形坡面参数。
         slope_start_x = 1.6
@@ -230,7 +233,14 @@ class XZ2SuperMimicCfg(BaseConfig):
         # 按难度从易到难插值，台阶面由 0.35 m 收窄到 0.25 m。
         stairs_step_width_range = (0.35, 0.25)
         outer_flat_width_m = 20.0
-        max_init_level = 0
+        max_init_level = 1
+        high_wall_crossing_clearance = 0.4
+        landing_hold_s = 0.2
+        adaptive_type_sampling = True
+        adaptive_sampling_floor = 0.25
+        adaptive_sampling_temperature = 1.0
+        adaptive_warmup_episodes = 20
+        type_success_ema_alpha = 0.05
         curriculum = True
         field_resolution_m = 0.02
         field_half_m = 6.5
@@ -248,7 +258,7 @@ class XZ2SuperMimicCfg(BaseConfig):
         pd_gain_range = (0.9, 1.1)
         effort_limit_range = (0.9, 1.1)
         inertia_mass_scale_range = (0.8, 1.2)
-        push_interval_s = (5.0, 6.0)
+        push_interval_s: tuple[float, float] = (5.0, 6.0)
         push_velocity_range = {
             "x": (-0.5, 0.5),
             "y": (-0.5, 0.5),
@@ -264,19 +274,21 @@ class XZ2SuperMimicCfg(BaseConfig):
         reference_steps_per_iteration = 1
         initial_ranges = ((-1.0, 1.0), (-1.0, 1.0), (-1.0, 1.0))
         stages = []
-        zero_probability_start = 0.1
-        zero_probability_end = 0.1
+        zero_probability_start = 0.15
+        zero_probability_end = 0.15
         zero_probability_iterations = 1
         resampling_time = (4.0, 12.0)
         heading_command = True
         heading_range = (-3.14, 3.14)
         heading_control_stiffness = 0.5
         rel_heading_envs = 1.0
-        rel_standing_envs = 0.1
+        rel_standing_envs = 0.15
         # HIM uses a 10% forward-only sample on broad terrain. Narrow obstacle
         # tiles are marked in context and always receive a forward command.
         rel_forward_envs = 0.10
-        forward_only_speed_range = (0.5, 1.0)
+        forward_only_speed_range = (0.3, 1.0)  # 定向越障回合
+        ordinary_forward_min_speed = 0.5
+        uphill_forward_fraction = 0.7  # 倒金字塔从底部出发，每回合抽样一次
 
     class reward:
         """机体系平移及指定HIM奖励；各项先返回奖励率。"""
@@ -289,6 +301,9 @@ class XZ2SuperMimicCfg(BaseConfig):
         fall_softness_deg = 5.0
         stand_still_command_threshold = 0.1  # 命令平移模长加偏航绝对值不超过阈值时启用。
         foot_slip_command_threshold = 0.1  # 命令平移模长加偏航绝对值超过阈值时启用。
+        stuck_command_threshold = 0.1  # 仅对前进或后退命令启用，m/s。
+        stuck_speed_threshold = 0.1  # 沿命令方向的机身速度，m/s。
+        stuck_temperature = 0.05  # sigmoid 过渡宽度，m/s。
         stumble_ratio = 5.0  # 水平接触力超过竖直接触力绝对值的该倍数时判为绊脚。
         leg_collision_force_threshold = 1.0  # 任一腿部几何体对地接触力模严格超过该值时惩罚，N。
         hip_pos_command_threshold = 0.1  # 侧移及转向命令绝对值均不超过阈值时约束髋角。
@@ -314,6 +329,7 @@ class XZ2SuperMimicCfg(BaseConfig):
         class scales:
             track_linear_velocity = 2.0
             track_angular_velocity = 2.0
+            stuck = -1.0
             is_terminated = -100.0  # 失败终止奖励率；想象端使用软失败概率，正常超时不罚。
             action_rate_l2 = -0.1
             joint_pos_limits = -10.0

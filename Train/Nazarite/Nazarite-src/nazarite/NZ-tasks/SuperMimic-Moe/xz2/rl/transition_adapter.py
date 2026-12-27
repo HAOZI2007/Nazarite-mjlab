@@ -25,7 +25,6 @@ from ..mdp.reference_task import XZ2ReferenceTaskModel
 from ..mdp.state_spec import (
     COMMAND_OVERRIDE,
     CONTEXT_DIM,
-    CONTEXT_DYNAMICS,
     CONTEXT_ENCODER_BIAS,
     CONTEXT_FLAT_TERRAIN,
     CONTEXT_FORWARD_ONLY_TERRAIN,
@@ -120,12 +119,12 @@ class XZ2TransitionAdapter:
                 self.num_envs,
                 self.cfg.terrain.max_init_level,
                 enabled=self.cfg.terrain.curriculum,
-                episode_length_s=self.cfg.env.episode_length_s,
                 device=str(self.device),
             )
             if not self.map.plane:
                 assert terrain is not None
-                self.terrain_curriculum.family_ids.copy_(terrain.terrain_types)
+                # Keep the MjLab scene and the independent per-type progress aligned.
+                self.terrain_curriculum.set_initial_families(terrain.terrain_types)
             self.context_version = torch.zeros(
                 self.num_envs, dtype=torch.long, device=self.device
             )
@@ -194,7 +193,6 @@ class XZ2TransitionAdapter:
             return
         terrain = self.raw_env.scene.terrain
         assert terrain is not None
-        self.terrain_curriculum.sample(ids)
         terrain.env_origins[ids] = self.terrain_curriculum.origins(ids)
         # 同步原生可视化元数据，课程计算仍只有当前adapter这一处。
         terrain.terrain_levels[ids] = (
@@ -234,17 +232,11 @@ class XZ2TransitionAdapter:
         context[:, CONTEXT_FLAT_TERRAIN] = (
             self.terrain_curriculum.family_ids[ids] == flat_family
         )
-        forward_only_families = tuple(
-            self.map.family_names.index(name)
-            for name in ("high_wall", "high_platform")
-            if name in self.map.family_names
-        )
-        if forward_only_families:
-            context[:, CONTEXT_FORWARD_ONLY_TERRAIN] = torch.isin(
-                self.terrain_curriculum.family_ids[ids],
-                torch.tensor(forward_only_families, device=self.device),
-            )
-        context[:, CONTEXT_DYNAMICS] = self.task.dynamics_context(ids)
+        if not self.map.plane:
+            directed = getattr(self.raw_env, "_xz2_directed_course", None)
+            if directed is None:
+                raise RuntimeError("Rough reset did not initialize the course direction")
+            context[:, CONTEXT_FORWARD_ONLY_TERRAIN] = directed[ids].float()
         return context
 
     def _reset_rows(self, ids):
@@ -351,11 +343,9 @@ class XZ2TransitionAdapter:
         # reset写入内部副本，外部final和此前next_state保持独立。
         self._state = final.detached_clone()
         done_ids = (terminated | truncated).nonzero().flatten()
+        self.terrain_curriculum.advance(self.raw_env, before.command, self.task.foot_ids)
         self.terrain_curriculum.update(
             self.raw_env, done_ids, before.command, terminated
-        )
-        self.terrain_curriculum.advance(
-            before.command, self.robot.data.heading_w, self.step_dt
         )
         episode_metrics = {}
         if done_ids.numel():
@@ -382,6 +372,7 @@ class XZ2TransitionAdapter:
                     episode_metrics[f"terrain_level/{family_name}"] = levels[
                         selected
                     ].mean()
+            self.terrain_curriculum.resample(done_ids)
             self._reset_rows(done_ids)
         self.last_metrics = metrics
         self.last_metrics.update(episode_metrics)

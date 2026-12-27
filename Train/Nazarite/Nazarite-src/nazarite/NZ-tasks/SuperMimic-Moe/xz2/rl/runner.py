@@ -188,7 +188,11 @@ class XZ2SuperMimicRunner(SuperMimicRunner):
             path, continue_run=continue_run, reset_critic=reset_critic
         )
         if continue_run:
-            self.env.resume_progress(self.iteration)
+            saved = checkpoint.get("xz2_task", {}).get("curriculum")
+            if saved is None:
+                self.env.resume_progress(self.iteration)
+            else:
+                self.env.load_curriculum_state_dict(saved)
         return checkpoint
 
 

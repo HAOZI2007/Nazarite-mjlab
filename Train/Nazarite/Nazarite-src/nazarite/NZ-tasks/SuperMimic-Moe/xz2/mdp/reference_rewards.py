@@ -16,6 +16,7 @@ from .reference_state import (
     JOINT_TORQUE,
     JOINT_VELOCITY,
     LEG_CONTACT_FORCE,
+    body_planar_velocity,
     body_vertical_velocity,
 )
 from .state_spec import CONTACT, CONTACT_TIME, PREVIOUS_ACTION, PREVIOUS_PREVIOUS_ACTION
@@ -32,7 +33,12 @@ def reference_reward_terms(task, state, action, next_state, failure):
     command_magnitude = state.command[:, :2].norm(dim=-1) + state.command[:, 2].abs()
     standing = command_magnitude <= cfg.stand_still_command_threshold
     foot_speed_squared = physical[:, FOOT_VELOCITY_XY].reshape(-1, 4, 2).square().sum(-1)
+    # 起点命令定方向，终点速度保留对想象轨迹的梯度。纯侧移与原地转向不计。
+    cmd_x = state.command[:, 0]
+    progress = cmd_x.sign() * body_planar_velocity(physical)[:, 0]
+    stuck = torch.sigmoid((cfg.stuck_speed_threshold - progress) / cfg.stuck_temperature)
     terms = {
+        "stuck": stuck * (cmd_x.abs() > cfg.stuck_command_threshold),
         "track_linear_velocity": torch.exp(-(velocity[:, :2] - state.command[:, :2]).square().sum(-1)
                                             / cfg.tracking_linear_variance),
         "track_angular_velocity": torch.exp(-(velocity[:, 2] - state.command[:, 2]).square()

@@ -17,8 +17,7 @@ from sim2sim.shared.gamepad import GamepadController, format_gamepads, list_game
 from sim2sim.shared.keyboard import KeyboardController
 from sim2sim.shared.mujoco_io import MuJoCoIO
 from sim2sim.shared.observation import build_actor_terms
-from sim2sim.xz2.him.main import CONTROL_DT, JOINT_NAMES, SCENE
-from sim2sim.xz2.him.main import XZ2IO as SuperMimicXZ2IO
+from sim2sim.xz2.him.main import CONTROL_DT, JOINT_NAMES, SCENE, XZ2IO
 from sim2sim.xz2.supermimic_moe.policy import (
     FRAME_DIM,
     LEGACY_FRAME_DIM,
@@ -26,6 +25,32 @@ from sim2sim.xz2.supermimic_moe.policy import (
 )
 
 DEFAULT_POLICY = ROOT / "sim2sim/xz2/supermimic-moe/policy.onnx"
+
+
+class SuperMimicXZ2IO(XZ2IO):
+    """Use the exported nominal gains and the same substep cap as training."""
+
+    velocity_limit: float | None = None
+
+    def configure_policy(self, policy: SuperMimicMoEPolicy) -> None:
+        self.action_scale[:] = policy.action_scales
+        self.velocity_limit = policy.velocity_limit
+        if policy.joint_gains is not None:
+            kp, kd = policy.joint_gains
+            self.model.actuator_gainprm[self.ctrl_ids, 0] = kp
+            self.model.actuator_biasprm[self.ctrl_ids, 1] = -kp
+            self.model.actuator_biasprm[self.ctrl_ids, 2] = -kd
+
+    def step(self) -> None:
+        limit = self.velocity_limit
+        if limit is None:
+            return super().step()
+        for _ in range(self.decimation):
+            mujoco.mj_step(self.model, self.data)
+            speed = self.data.qvel[self.qvel_ids]
+            limited = np.clip(speed, -limit, limit)
+            self.data.qpos[self.qpos_ids] += self.model.opt.timestep * (limited - speed)
+            self.data.qvel[self.qvel_ids] = limited
 
 
 def build_observation(
@@ -110,7 +135,7 @@ def main() -> None:
         return
     io = SuperMimicXZ2IO(args.scene, args.spawn, args.spawn_yaw)
     policy = SuperMimicMoEPolicy(args.policy, joint_names=JOINT_NAMES)
-    io.action_scale[:] = policy.action_scales
+    io.configure_policy(policy)
     gamepad = None
     keyboard = None
     viewer = None

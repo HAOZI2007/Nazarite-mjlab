@@ -3,9 +3,12 @@
 
 from copy import deepcopy
 
-import torch
 import numpy as np
+import torch
+
 from mjlab.terrains.terrain_entity import _proportional_counts
+
+from .traversal import ObstacleTraversal
 
 
 class CommandCurriculum:
@@ -15,16 +18,22 @@ class CommandCurriculum:
         self.cfg = deepcopy(cfg)
         self.device = torch.device(device)
         self.control_steps = 0
-        self.bounds = torch.tensor(self.cfg.initial_ranges, dtype=torch.float32, device=self.device).flatten()
-        self.standing_probability = torch.tensor(self.cfg.rel_standing_envs, device=self.device)
+        self.bounds = torch.tensor(
+            self.cfg.initial_ranges, dtype=torch.float32, device=self.device
+        ).flatten()
+        self.standing_probability = torch.tensor(
+            self.cfg.rel_standing_envs, device=self.device
+        )
 
     @property
     def iteration(self):
         return self.control_steps
 
     def parameters(self, family_ids):
-        return (self.bounds.expand(family_ids.numel(), -1),
-                self.standing_probability.expand(family_ids.numel(), 1))
+        return (
+            self.bounds.expand(family_ids.numel(), -1),
+            self.standing_probability.expand(family_ids.numel(), 1),
+        )
 
     def state_dict(self):
         return {"control_steps": self.control_steps}
@@ -34,106 +43,183 @@ class CommandCurriculum:
 
 
 class TerrainCurriculum:
-    """按HIM的连续成功/失败规则更新地形等级。"""
+    """Score the completed family first, then switch tiles with independent progress."""
 
-    def __init__(self, terrain_map, num_envs, max_init_level=0, *, enabled=True, episode_length_s=20.0, device="cpu"):
+    def __init__(
+        self, terrain_map, num_envs, max_init_level=0, *, enabled=True, device="cpu"
+    ):
         self.map = terrain_map
+        self.cfg = terrain_map.cfg
         self.enabled = enabled and not terrain_map.plane
         self.device = torch.device(device)
         self.control_steps = 0
-        # MjLab按环境编号连续分列，而非逐环境循环交错分配。
-        counts = torch.from_numpy(_proportional_counts(num_envs, np.asarray(terrain_map.proportions))).to(device)
-        self.family_ids = torch.repeat_interleave(torch.arange(terrain_map.cols, device=device), counts)
-        self.level_counts = torch.full((terrain_map.cols,), terrain_map.rows, device=device, dtype=torch.long)
-        self.levels = torch.zeros(num_envs, device=device, dtype=torch.long)
-        self.success_streak = torch.zeros(num_envs, device=device, dtype=torch.long)
-        self.failure_streak = torch.zeros_like(self.success_streak)
+        counts = torch.from_numpy(
+            _proportional_counts(num_envs, np.asarray(terrain_map.proportions))
+        ).to(device)
+        self.family_ids = torch.repeat_interleave(
+            torch.arange(terrain_map.cols, device=device), counts
+        )
+        self.base_probabilities = torch.tensor(
+            terrain_map.proportions, device=device, dtype=torch.float32
+        )
+        self.success_ema = torch.full_like(self.base_probabilities, 0.5)
+        self.episode_counts = torch.zeros(
+            terrain_map.cols, device=device, dtype=torch.long
+        )
+        self.levels = torch.zeros_like(self.family_ids)
+        self.success_streak = torch.zeros_like(self.family_ids)
+        self.failure_streak = torch.zeros_like(self.family_ids)
         self.last_success = torch.zeros(num_envs, device=device, dtype=torch.bool)
         self.episode_start_pos_w = torch.zeros(num_envs, 2, device=device)
-        self.commanded_displacement_w = torch.zeros_like(self.episode_start_pos_w)
-        if not self.enabled and not terrain_map.plane:
-            self.levels = torch.randint(terrain_map.rows, (num_envs,), device=device)
+        self.moved = torch.zeros_like(self.last_success)
+        self.bank = torch.zeros(
+            num_envs, terrain_map.cols, 3, device=device, dtype=torch.long
+        )
+        self.sparse = torch.tensor(
+            [
+                name in ("high_wall", "high_platform", "slope_up", "slope_down")
+                for name in terrain_map.family_names
+            ],
+            device=device,
+        )
+        self.traversal = None
+        if self.enabled:
+            if (
+                not 0 < self.cfg.type_success_ema_alpha <= 1
+                or self.cfg.adaptive_sampling_floor <= 0
+                or self.cfg.adaptive_sampling_temperature <= 0
+                or self.cfg.adaptive_warmup_episodes < 0
+                or max_init_level < 0
+            ):
+                raise ValueError("Invalid terrain curriculum configuration")
+            self.traversal = ObstacleTraversal(terrain_map, num_envs, device)
+            self.bank[:, :, 0].random_(0, min(max_init_level, self.max_level) + 1)
+            self.bank[:, terrain_map.family_names.index("flat"), 0] = 0
+            self._select(torch.arange(num_envs, device=device), self.family_ids.clone())
+        elif not terrain_map.plane:
+            self.levels.random_(0, terrain_map.rows)
 
     @property
     def max_level(self):
         return self.map.rows - 1
 
-    def sample(self, ids):
-        """重置保留已由行走表现决定的等级，不按训练进度重新抽样。"""
-        del ids
+    def set_initial_families(self, families):
+        if not self.enabled:
+            self.family_ids.copy_(families)
+            return
+        ids = torch.arange(self.family_ids.numel(), device=self.device)
+        self._select(ids, families.long())
+
+    def _select(self, ids, families):
+        self.family_ids[ids] = families
+        levels, wins, losses = self.bank[ids, families].unbind(-1)
+        self.levels[ids] = levels
+        self.success_streak[ids] = wins
+        self.failure_streak[ids] = losses
 
     def reset(self, ids, positions):
-        """以实际出生位置开始新回合，手动重置不参与升降。"""
         self.episode_start_pos_w[ids] = positions
-        self.commanded_displacement_w[ids] = 0
+        self.moved[ids] = False
+        if self.traversal is not None:
+            self.traversal.reset(ids)
 
-    def advance(self, command, yaw, dt):
-        """按来源时序累计已执行命令的世界坐标位移向量。"""
-        if not self.enabled:
+    def advance(self, env, command, foot_ids):
+        if self.traversal is None:
             return
-        vx, vy = command[:, :2].unbind(-1)
-        velocity = torch.stack((yaw.cos() * vx - yaw.sin() * vy, yaw.sin() * vx + yaw.cos() * vy), -1)
-        self.commanded_displacement_w.add_(velocity * dt)
+        self.moved |= command[:, :2].norm(dim=1) > 0.1
+        data = env.scene["robot"].data
+        contact = env.scene["feet_ground_contact"].data
+        self.traversal.advance(
+            self.family_ids,
+            self.levels,
+            env.scene.env_origins,
+            data.root_link_pos_w,
+            data.site_pos_w[:, foot_ids],
+            (contact.found > 0) & (contact.force[..., 2].abs() > 1.0),
+            env.step_dt,
+        )
+
+    def _record_results(self, families, active, success):
+        counts = torch.zeros_like(self.episode_counts).scatter_add_(
+            0, families, active.long()
+        )
+        wins = torch.zeros_like(self.success_ema).scatter_add_(
+            0, families, success.float()
+        )
+        rates = wins / counts.clamp_min(1)
+        self.success_ema.lerp_(
+            rates, (counts > 0).float() * self.cfg.type_success_ema_alpha
+        )
+        self.episode_counts += counts
+
+    def sampling_probabilities(self):
+        weakness = self.cfg.adaptive_sampling_floor + 1 - self.success_ema
+        weights = self.base_probabilities * weakness.pow(
+            self.cfg.adaptive_sampling_temperature
+        )
+        return weights / weights.sum()
+
+    def resample(self, ids):
+        """Called after metrics have consumed the completed family's result."""
+        if not self.enabled or not self.cfg.adaptive_type_sampling or not ids.numel():
+            return
+        if (
+            self.episode_counts.sum()
+            < self.cfg.adaptive_warmup_episodes * self.map.cols
+        ):
+            return
+        families = torch.multinomial(
+            self.sampling_probabilities(), ids.numel(), replacement=True
+        )
+        self._select(ids, families)
 
     def update(self, env, ids, command, terminated):
-        """结算已结束回合，连续成功晋级，连续失败降级。"""
-        if not self.enabled or ids.numel() == 0:
+        if self.traversal is None or not ids.numel():
             return
-        terrain = env.scene.terrain
+        families = self.family_ids[ids]
         position = env.scene["robot"].data.root_link_pos_w[ids, :2]
         distance = (position - self.episode_start_pos_w[ids]).norm(dim=-1)
-        speed = torch.linalg.vector_norm(command[ids, :2], dim=-1)
+        speed = command[ids, :2].norm(dim=-1)
         active = speed > 0.1
-        has_episode = (env.episode_length_buf[ids] > 0) & (env.common_step_counter > 0)
-        flat = torch.zeros_like(active)
-        if "flat" in self.map.family_names:
-            flat = self.family_ids[ids] == self.map.family_names.index("flat")
-        active &= ~flat
-        sparse_names = {"high_wall", "high_platform"}
-        sparse = torch.zeros_like(active)
-        for name in sparse_names:
-            if name in self.map.family_names:
-                sparse |= self.family_ids[ids] == self.map.family_names.index(name)
-        target = (speed * env.max_episode_length_s * 0.35).clamp(2.4, 4.0)
-        sparse_target = (speed * env.max_episode_length_s * 0.5).clamp(0.8, 2.0)
-        target = torch.where(sparse, sparse_target, target)
-        success = active & ~terminated[ids] & (distance >= target) & has_episode
-        failure = active & ~success & has_episode
-        self.last_success.zero_()
+        # A mixed-direction stair episode may finish under a standing command.
+        active |= (families == self.traversal.climb) & self.moved[ids]
+        active &= (env.episode_length_buf[ids] > 0) & (env.common_step_counter > 0)
+        sparse = self.sparse[families]
+        travel = speed * env.max_episode_length_s
+        target = torch.where(
+            sparse, (travel * 0.5).clamp(0.8, 2.0), (travel * 0.35).clamp(2.4, 4.0)
+        )
+        relative_x = position[:, 0] - env.scene.env_origins[ids, 0]
+        success = (
+            active
+            & ~terminated[ids]
+            & self.traversal.successes(ids, families, relative_x, distance >= target)
+        )
         self.last_success[ids] = success
-        self.success_streak[ids] = torch.where(
-            success, self.success_streak[ids] + 1, torch.zeros_like(success)
+        self._record_results(families, active, success)
+
+        graded = active & (families != self.map.family_names.index("flat"))
+        wins = torch.where(graded & success, self.success_streak[ids] + 1, 0)
+        losses = torch.where(graded & ~success, self.failure_streak[ids] + 1, 0)
+        up = wins >= torch.where(sparse, 3, 2)
+        down = losses >= torch.where(sparse, 4, 3)
+        old = self.levels[ids]
+        new = (old + up.long() - down.long()).clamp_(0, self.max_level)
+        # HIM revisits easy and upper-half rows after mastering a normal tile.
+        revisit = up & (old == self.max_level) & ~sparse
+        high = torch.randint(
+            self.map.rows // 2, self.map.rows, old.shape, device=self.device
         )
-        self.failure_streak[ids] = torch.where(
-            failure, self.failure_streak[ids] + 1, torch.zeros_like(failure)
+        restart = torch.where(torch.rand(old.shape, device=self.device) < 0.2, 0, high)
+        self.levels[ids] = torch.where(revisit, restart, new)
+        self.success_streak[ids] = torch.where(up, 0, wins)
+        self.failure_streak[ids] = torch.where(down, 0, losses)
+        self._store(ids)
+
+    def _store(self, ids):
+        self.bank[ids, self.family_ids[ids]] = torch.stack(
+            (self.levels[ids], self.success_streak[ids], self.failure_streak[ids]), -1
         )
-        success_required = torch.where(
-            sparse,
-            torch.full_like(self.success_streak[ids], 3),
-            torch.full_like(self.success_streak[ids], 2),
-        )
-        failure_required = torch.where(
-            sparse,
-            torch.full_like(self.failure_streak[ids], 4),
-            torch.full_like(self.failure_streak[ids], 3),
-        )
-        move_up = self.success_streak[ids] >= success_required
-        move_down = self.failure_streak[ids] >= failure_required
-        old_level = self.levels[ids]
-        new_level = old_level + move_up.long() - move_down.long()
-        new_level = new_level.clamp_(0, self.max_level)
-        self.levels[ids] = new_level
-        self.success_streak[ids] = torch.where(
-            move_up, torch.zeros_like(self.success_streak[ids]), self.success_streak[ids]
-        )
-        self.failure_streak[ids] = torch.where(
-            move_down, torch.zeros_like(self.failure_streak[ids]), self.failure_streak[ids]
-        )
-        terrain.terrain_levels[ids] = new_level + self.map.row_offset
-        terrain.terrain_types[ids] = self.family_ids[ids] + self.map.rings
-        terrain.env_origins[ids] = terrain.terrain_origins[
-            terrain.terrain_levels[ids], terrain.terrain_types[ids]
-        ]
 
     def origins(self, ids):
         return self.map.spawn_origins(self.family_ids[ids], self.levels[ids])
@@ -145,15 +231,37 @@ class TerrainCurriculum:
             "success_streak": self.success_streak.clone(),
             "failure_streak": self.failure_streak.clone(),
             "control_steps": self.control_steps,
+            "family_names": self.map.family_names,
+            "bank": self.bank.clone(),
+            "success_ema": self.success_ema.clone(),
+            "episode_counts": self.episode_counts.clone(),
         }
 
     def load_state_dict(self, state):
-        self.family_ids.copy_(state["family_ids"].to(self.device))
-        self.levels.copy_(state["levels"].to(self.device))
-        if "success_streak" in state:
-            self.success_streak.copy_(state["success_streak"].to(self.device))
-            self.failure_streak.copy_(state["failure_streak"].to(self.device))
-        else:
-            self.success_streak.zero_()
-            self.failure_streak.zero_()
         self.control_steps = state["control_steps"]
+        if (
+            self.map.plane
+            or tuple(state.get("family_names", self.map.family_names))
+            != self.map.family_names
+        ):
+            return
+        # Per-environment rows may be resized. Global per-family statistics must
+        # never be sliced, even when the checkpoint happens to contain eight envs.
+        families = state["family_ids"].to(self.device)
+        ids = torch.arange(self.family_ids.numel(), device=self.device)
+        rows = ids % families.numel()
+        if "bank" in state:
+            self.bank.copy_(state["bank"].to(self.device)[rows])
+            self.bank[:, :, 0].clamp_(0, self.max_level)
+            self.success_ema.copy_(state["success_ema"])
+            self.episode_counts.copy_(state["episode_counts"])
+            self._select(ids, families[rows])
+        else:
+            self.family_ids.copy_(families[rows])
+            self.levels.copy_(
+                state["levels"].to(self.device)[rows].clamp(0, self.max_level)
+            )
+            for key in ("success_streak", "failure_streak"):
+                if key in state:
+                    getattr(self, key).copy_(state[key].to(self.device)[rows])
+            self._store(ids)

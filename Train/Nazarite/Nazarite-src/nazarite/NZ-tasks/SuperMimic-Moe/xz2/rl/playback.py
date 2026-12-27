@@ -181,26 +181,7 @@ class SuperMimicPlayEnv:
 def _restore_curriculum(adapter, checkpoint):
     """按保存的环境行循环映射地形，保留训练时命令阶段并冻结后续课程。"""
     saved = checkpoint["xz2_task"]["curriculum"]
-    terrain = saved["terrain"]
-    families = terrain["family_ids"]
-    rows = torch.arange(adapter.num_envs, device=families.device) % families.numel()
-    # Training checkpoints keep one curriculum entry per training environment.
-    # Playback usually creates one environment, so every per-environment field
-    # must be sampled with the same rows before loading it.
-    playback_terrain = {
-        name: (
-            value[rows]
-            if isinstance(value, torch.Tensor)
-            and value.ndim > 0
-            and value.shape[0] == families.numel()
-            else value
-        )
-        for name, value in terrain.items()
-    }
-    adapter.load_curriculum_state_dict({
-        "command": saved["command"],
-        "terrain": playback_terrain,
-    })
+    adapter.load_curriculum_state_dict(saved)
 
 
 def make_playback(task_id, *, checkpoint_file=None, agent="trained", num_envs=None, device="cpu",

@@ -1,0 +1,244 @@
+"""Regression tests for the XZ2 Rough curriculum and directed commands."""
+
+from importlib import import_module
+from types import SimpleNamespace
+
+import pytest
+import torch
+
+ROOT = "nazarite.NZ-tasks.SuperMimic-Moe.xz2"
+config = import_module(f"{ROOT}.config.xz2_supermimic_config")
+env_cfg = import_module(f"{ROOT}.xz2_supermimic_env_cfg")
+commands = import_module(f"{ROOT}.mdp.commands")
+spec = import_module(f"{ROOT}.mdp.state_spec")
+curriculums = import_module(f"{ROOT}.mdp.curriculums")
+terrains = import_module(f"{ROOT}.mdp.terrains")
+
+
+@pytest.fixture
+def terrain():
+    cfg = config.XZ2SuperMimicCfg().terrain
+    cfg.mode = "rough"
+    return terrains.TerrainMap(cfg)
+
+
+def course(terrain, *names):
+    count = len(names)
+    c = curriculums.TerrainCurriculum(terrain, count, max_init_level=0)
+    ids = torch.arange(count)
+    c.set_initial_families(torch.tensor([terrain.family_names.index(n) for n in names]))
+    c.reset(ids, torch.zeros(count, 2))
+    return c
+
+
+def test_initial_rows_and_disabled_curriculum(terrain):
+    assert terrain.rows == 10 and terrain.cols == 8
+    assert terrain.entity_cfg().max_init_terrain_level == 1
+    assert terrain.cfg.slope_angle_range == (10.0, 40.0)
+    c = curriculums.TerrainCurriculum(terrain, 32, terrain.cfg.max_init_level)
+    assert c.bank[:, :, 0].max() <= 1
+    assert not c.bank[:, terrain.family_names.index("flat")].any()
+    disabled = curriculums.TerrainCurriculum(terrain, 3, enabled=False)
+    levels = disabled.levels.clone()
+    disabled.set_initial_families(torch.tensor([1, 2, 3]))
+    assert torch.equal(levels, disabled.levels)
+    plane = terrains.TerrainMap(config.XZ2SuperMimicCfg().terrain)
+    assert not curriculums.TerrainCurriculum(plane, 3).enabled
+
+
+def test_spawn_mask_heading_and_manual_override(terrain, monkeypatch):
+    cfg = config.XZ2SuperMimicCfg().commands
+    assert cfg.uphill_forward_fraction == 0.7
+    c = course(terrain, "high_wall", "high_platform", "stairs_down", "stairs_up")
+    tile = SimpleNamespace(cfg=terrain.entity_cfg(), terrain_types=c.family_ids)
+    env = SimpleNamespace(num_envs=4, device="cpu", scene=SimpleNamespace(terrain=tile))
+    yaw_ranges = {}
+
+    def record(env, ids, pose, velocity):
+        for i in ids.tolist():
+            yaw_ranges[i] = pose["yaw"]
+
+    monkeypatch.setattr(env_cfg.envs_mdp, "reset_root_state_uniform", record)
+    pose = {"yaw": (-3.14, 3.14)}
+    env_cfg.reset_rough_root(env, None, pose, {}, 1.0)
+    assert env._xz2_directed_course.tolist() == [True, True, True, False]
+    assert yaw_ranges == {0: (0, 0), 1: (0, 0), 2: (0, 0), 3: pose["yaw"]}
+    env_cfg.reset_rough_root(env, torch.tensor([2]), pose, {}, 0.0)
+    assert env._xz2_directed_course.tolist() == [True, True, False, False]
+    assert yaw_ranges[2] == pose["yaw"]
+
+    cfg.rel_standing_envs = 1.0
+    state = SimpleNamespace(
+        memory=torch.zeros(4, spec.MEMORY_DIM),
+        command=torch.zeros(4, 3),
+        context=torch.zeros(4, spec.CONTEXT_DIM),
+    )
+    state.context[:, spec.CONTEXT_FORWARD_ONLY_TERRAIN] = env._xz2_directed_course
+    state.context[:, spec.CONTEXT_RANGES] = torch.tensor(cfg.initial_ranges).flatten()
+    state.command[1, 0] = -0.6
+    state.memory[1, spec.COMMAND_OVERRIDE] = 1
+    physical = torch.zeros(4, 73)
+    physical[:, 72] = 0.4
+    for _ in range(4):
+        cmd, _, heading, standing, _ = commands.advance_commands(
+            cfg, state, physical, 0.02
+        )
+        assert 0.3 <= cmd[0, 0] <= 1.0
+        assert cmd[0, 1] == 0 and cmd[0, 2].item() == pytest.approx(-0.2)
+        assert not heading[:2].any() and not standing[:2].any()
+        assert torch.equal(cmd[1:], state.command[1:])
+
+
+def test_wall_requires_far_side_and_rejects_detours(terrain):
+    c = course(terrain, *(["high_wall"] * 5))
+    t = c.traversal
+    assert t.wall_x == pytest.approx(2.44)
+    origins = torch.zeros(5, 3)
+    root = origins.clone()
+    feet = torch.zeros(5, 4, 3)
+    contact = torch.ones(5, 4, dtype=torch.bool)
+
+    def advance():
+        t.advance(c.family_ids, c.levels, origins, root, feet, contact, 0.02)
+
+    root[3, 1] = 4.1
+    advance()
+    root[:, 1] = 0
+    root[:, 0] = torch.tensor([2.44, 2.43, -4.0, 3.0, 3.0])
+    advance()
+    root[4, 0] = 1.5
+    ok = t.successes(torch.arange(5), c.family_ids, root[:, 0], contact[:, 0])
+    assert ok.tolist() == [True, False, False, False, False]
+    t.reset(torch.tensor([0, 3]))
+    assert not t.passed[0] and not t.left_course[3] and t.passed[4]
+
+
+class Scene(dict):
+    pass
+
+
+def make_env(count):
+    data = SimpleNamespace(
+        root_link_pos_w=torch.zeros(count, 3), site_pos_w=torch.zeros(count, 4, 3)
+    )
+    contact = SimpleNamespace(
+        found=torch.ones(count, 4), force=torch.ones(count, 4, 3) * 15
+    )
+    scene = Scene(
+        robot=SimpleNamespace(data=data),
+        feet_ground_contact=SimpleNamespace(data=contact),
+    )
+    scene.env_origins = torch.zeros(count, 3)
+    return SimpleNamespace(
+        scene=scene,
+        common_step_counter=1,
+        episode_length_buf=torch.ones(count),
+        max_episode_length_s=20,
+        step_dt=0.02,
+    )
+
+
+@pytest.mark.parametrize("family", ["high_platform", "stairs_down"])
+def test_landing_requires_support_and_survival(terrain, family):
+    c = course(terrain, *([family] * 6))
+    ids = torch.arange(6)
+    env = make_env(6)
+    data = env.scene["robot"].data
+    contact = env.scene["feet_ground_contact"].data
+    command = torch.tensor([[0.6, 0.0, 0.0]]).repeat(6, 1)
+    if family == "stairs_down":
+        env.scene.env_origins[:, 2] = -0.18
+    top = 0.20 if family == "high_platform" else 0.0
+    data.root_link_pos_w[:, 0] = 3.4
+    data.site_pos_w[:, :, 0] = 3.4
+    data.site_pos_w[:, :, 2] = top + 0.02
+    contact.found[1, 2:] = 0  # front feet alone
+    contact.force[2, :, 2] = 0  # no vertical support
+    data.site_pos_w[3, :, 2] = top - 0.05
+    data.site_pos_w[4, :, 0] = 1.5
+    contact.found[0, 1] = contact.found[0, 3] = 0  # diagonal support
+    for _ in range(9):
+        c.advance(env, command, torch.arange(4))
+    assert not c.traversal.passed.any()
+    c.advance(env, command, torch.arange(4))
+    assert c.traversal.passed.tolist() == [True, False, False, False, False, True]
+    data.root_link_pos_w[:, 0] = 5.0
+    contact.found.zero_()
+    if family == "stairs_down":
+        command.zero_()
+    c.advance(env, command, torch.arange(4))
+    c.update(env, ids, command, ids == 5)
+    assert c.last_success.tolist() == [True, False, False, False, False, False]
+
+
+def test_progress_sampling_and_checkpoint(terrain, monkeypatch):
+    c = course(terrain, "random_grid", "high_wall")
+    env = make_env(2)
+    ids = torch.arange(2)
+    cmd = torch.tensor([[0.5, 0, 0], [0.5, 0, 0]])
+    env.scene["robot"].data.root_link_pos_w[:, 0] = 4.1
+    grid, wall = c.family_ids.tolist()
+
+    def score():
+        c.update(env, ids, cmd, torch.zeros(2, dtype=torch.bool))
+
+    score()
+    assert c.sampling_probabilities()[wall] / c.base_probabilities[wall] > (
+        c.sampling_probabilities()[grid] / c.base_probabilities[grid]
+    )
+    swapped = c.family_ids.flip(0)
+    monkeypatch.setattr(torch, "multinomial", lambda *args, **kwargs: swapped)
+    c.resample(ids)
+    assert c.family_ids.tolist() == [grid, wall]  # still warming up
+    c.episode_counts.fill_(20)
+    c.resample(ids)
+    assert c.family_ids.tolist() == [wall, grid]
+    assert not c.success_streak.any() and not c.failure_streak.any()
+    score()
+    c.set_initial_families(torch.tensor([grid, wall]))
+    assert c.success_streak.tolist() == [1, 0] and c.failure_streak.tolist() == [0, 1]
+    c.traversal.passed[1] = True
+    score()
+    assert c.levels.tolist() == [1, 0]
+    score()
+    score()
+    assert c.levels.tolist() == [2, 1]
+    env.scene["robot"].data.root_link_pos_w.zero_()
+    for _ in range(3):
+        score()
+    assert c.levels.tolist() == [1, 1]
+    score()
+    assert c.levels.tolist() == [1, 0]
+
+    state = c.state_dict()
+    restored = curriculums.TerrainCurriculum(terrain, 3)
+    restored.load_state_dict(state)
+    assert torch.equal(restored.bank, c.bank[[0, 1, 0]])
+    assert torch.equal(restored.success_ema, c.success_ema)
+    assert torch.equal(restored.episode_counts, c.episode_counts)
+    old = {
+        k: state[k]
+        for k in (
+            "family_ids",
+            "levels",
+            "control_steps",
+            "success_streak",
+            "failure_streak",
+        )
+    }
+    legacy = curriculums.TerrainCurriculum(terrain, 1)
+    legacy.load_state_dict(old)
+    assert legacy.bank[0, grid].tolist() == c.bank[0, grid].tolist()
+
+
+def test_top_level_policy(terrain):
+    c = course(terrain, "stairs_up", "slope_up", "high_wall", "flat")
+    c.levels[:3] = 9
+    c.success_streak[:] = torch.tensor([1, 2, 2, 0])
+    c.traversal.passed[2] = True
+    env = make_env(4)
+    env.scene["robot"].data.root_link_pos_w[:, 0] = 4.1
+    c.update(env, torch.arange(4), torch.ones(4, 3), torch.zeros(4, dtype=torch.bool))
+    assert c.levels[0].item() in (0, 5, 6, 7, 8, 9)
+    assert c.levels[1:].tolist() == [9, 9, 0]
+    assert not c.success_streak.any()

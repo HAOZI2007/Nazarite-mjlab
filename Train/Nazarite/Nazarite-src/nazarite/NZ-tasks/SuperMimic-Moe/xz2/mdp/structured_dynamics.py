@@ -14,7 +14,6 @@ from torch import Tensor
 
 from .reference_rotations import mm3, mv3, so3_exp, so3_log, yaw_mat
 
-
 GeneralizedState = tuple[Tensor, Tensor, Tensor, Tensor, Tensor, Tensor]
 
 
@@ -25,7 +24,10 @@ class ResidualDynamics:
     增量、关节位置残差和关节速度增量。XZ2 的 12 个关节对应 36 维输出。
     """
 
-    def __init__(self, dt: float, substeps: int):
+    def __init__(self, dt: float, substeps: int, velocity_limit: float | None = None):
+        if velocity_limit is not None and not 0 < velocity_limit < float("inf"):
+            raise ValueError("velocity_limit must be finite and positive")
+        self.velocity_limit = velocity_limit
         self.dt = float(dt)
         self.drift_weight = (substeps + 1) / (2 * substeps)
 
@@ -70,10 +72,17 @@ class ResidualDynamics:
         next_v = velocity + mv3(rotation, dv)
         next_w = angular_velocity + mv3(rotation, dw)
         next_qd = qd + dqd
+        limit = self.velocity_limit
+        if limit is not None:
+            next_qd = next_qd.clamp(-limit, limit)
         drift_p, drift_r, drift_q = self._drift(state, next_v, next_w, next_qd)
         next_p = p + mv3(yaw_mat(rotation), dp + drift_p)
         next_rotation = mm3(rotation, so3_exp(dr + drift_r))
-        return next_p, next_rotation, next_v, next_w, q + (dq + drift_q), next_qd
+        # 位置残差也不能绕过一个控制周期内的最大行程。
+        travel = dq + drift_q
+        if limit is not None:
+            travel = travel.clamp(-limit * self.dt, limit * self.dt)
+        return next_p, next_rotation, next_v, next_w, q + travel, next_qd
 
     @staticmethod
     def error(predicted: GeneralizedState, target: GeneralizedState) -> Tensor:

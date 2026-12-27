@@ -3,9 +3,7 @@ from __future__ import annotations
 import torch
 from torch import Tensor, nn
 
-
-from .moe import L2Norm, MLP, Moe, RunningNorm
-
+from .moe import MLP, L2Norm, Moe, RunningNorm
 
 
 class StudentMoEEncoder(nn.Module):
@@ -47,6 +45,7 @@ class HistoryActor(nn.Module):
         super().__init__()
         self.observation_dim = spec.observation_dim
         self.history_length = spec.history_length
+        self.standing_phase_threshold = getattr(spec, "standing_phase_threshold", None)
         self.action_dim = spec.action_dim
         self.latent_dim = latent_dim
         self.velocity_dim = 3
@@ -61,11 +60,20 @@ class HistoryActor(nn.Module):
 
     def framed(self, history: Tensor) -> Tensor:
         """接受[B,T,D]或展平的[B,T*D]；导出图传入展平历史，训练传入分帧历史。"""
-        return (
+        frames = (
             history
             if history.dim() == 3
             else history.reshape(-1, self.history_length, self.observation_dim)
         )
+
+        # 最新指令决定整个窗口的相位可见性。保留历史命令及其他本体信息。
+        threshold = self.standing_phase_threshold
+        if self.observation_dim == 47 and threshold is not None:
+            cmd = frames[:, -1, 42:45]
+            moving = torch.linalg.vector_norm(cmd[:, :2], dim=-1) + cmd[:, 2].abs() > threshold
+            phase = frames[:, :, 45:47] * moving[:, None, None]
+            frames = torch.cat((frames[:, :, :45], phase), dim=-1)
+        return frames
 
     def flatten_history(self, history: Tensor) -> Tensor:
         """外部历史按帧排列（旧到新）；展平后即估计器的逐帧输入布局。"""
@@ -77,7 +85,7 @@ class HistoryActor(nn.Module):
     def prepare_statistics(self, history: Tensor):
         """两套独立统计均以环境为样本轴，保留历史帧各位置的特征。"""
         history = self.framed(history)
-        return (self.normalizer.prepare_update(self.flatten_history(history)),
+        return (self.normalizer.prepare_update(history.flatten(1)),
                 self.frame_normalizer.prepare_update(history[:, -1]))
 
     @torch.no_grad()
@@ -113,14 +121,16 @@ class MoeActor(HistoryActor):
     @torch.jit.export
     def encode(self, history: Tensor) -> tuple[Tensor, Tensor]:
         """从包含当前帧的历史估计潜特征与同一时刻的机身xyz线速度。"""
-        flattened = history.reshape(-1, self.observation_dim * self.history_length)
+        return self._encode_flat(self.flatten_history(history))
+
+    def _encode_flat(self, flattened: Tensor) -> tuple[Tensor, Tensor]:
         latent, velocity, _ = self.encoder(self.normalizer(flattened))
         return latent, velocity
 
     def forward(self, history: Tensor) -> Tensor:
         """部署仍只接收本体历史，真实速度不进入策略输入。"""
-        flattened = history.reshape(-1, self.observation_dim * self.history_length)
-        latent, velocity = self.encode(flattened)
+        flattened = self.flatten_history(history)
+        latent, velocity = self._encode_flat(flattened)
         current = self.frame_normalizer(flattened[:, -self.observation_dim:])
         return self.actor(torch.cat((latent, velocity, current), -1))
 
