@@ -131,7 +131,8 @@ class Learner:
     def schedule(self, iteration: int):
         """策略斜率从冻结结束、预热结束和回滚点三者最晚处起算。"""
         cfg = self.config
-        progress = min(1.0, iteration / cfg.lr_decay_iterations)
+        elapsed = max(0, iteration - cfg.lr_decay_start_iteration)
+        progress = min(1.0, elapsed / cfg.lr_decay_iterations)
         rate = cfg.learning_rate * (cfg.lr_final_frac + (1 - cfg.lr_final_frac) * .5 * (1 + math.cos(math.pi * progress)))
         rate *= self.lr_multiplier
         start = max(self.ramp_start, self.actor_frozen_until, self.policy_start)

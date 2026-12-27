@@ -67,6 +67,8 @@ class TerrainCurriculum:
             terrain_map.cols, device=device, dtype=torch.long
         )
         self.levels = torch.zeros_like(self.family_ids)
+        # Keep the bank and regular streaks independent of temporary wall trials.
+        self.wall_override = torch.full_like(self.levels, -1)
         self.success_streak = torch.zeros_like(self.family_ids)
         self.failure_streak = torch.zeros_like(self.family_ids)
         self.last_success = torch.zeros(num_envs, device=device, dtype=torch.bool)
@@ -89,11 +91,29 @@ class TerrainCurriculum:
                 or self.cfg.adaptive_sampling_floor <= 0
                 or self.cfg.adaptive_sampling_temperature <= 0
                 or self.cfg.adaptive_warmup_episodes < 0
+                or not 0 <= self.cfg.high_wall_min_probability < 1
+                or not 0 <= self.cfg.high_wall_challenge_probability <= 1
+                or self.cfg.high_wall_max_init_level < 0
+                or self.cfg.high_wall_promotion_wins < 1
                 or max_init_level < 0
             ):
                 raise ValueError("Invalid terrain curriculum configuration")
             self.traversal = ObstacleTraversal(terrain_map, num_envs, device)
+            self.wall = self.traversal.wall
+            if self.cfg.high_wall_finetune:
+                weights = np.zeros(self.map.rows)
+                for lo, hi, weight in self.cfg.high_wall_level_groups:
+                    if not 0 <= lo <= hi <= self.max_level or weight < 0:
+                        raise ValueError("Invalid high_wall_level_groups for this map")
+                    weights[lo : hi + 1] += weight / (hi - lo + 1)
+                if not np.isclose(weights.sum(), 1.0):
+                    raise ValueError("Wall group probabilities must sum to one")
+                self.wall_cdf = torch.as_tensor(
+                    weights.cumsum(), device=device, dtype=torch.float32
+                )
             self.bank[:, :, 0].random_(0, min(max_init_level, self.max_level) + 1)
+            wall_max = min(self.cfg.high_wall_max_init_level, self.max_level)
+            self.bank[:, self.wall, 0].random_(0, wall_max + 1)
             self.bank[:, terrain_map.family_names.index("flat"), 0] = 0
             self._select(torch.arange(num_envs, device=device), self.family_ids.clone())
         elif not terrain_map.plane:
@@ -112,10 +132,38 @@ class TerrainCurriculum:
 
     def _select(self, ids, families):
         self.family_ids[ids] = families
+        self.wall_override[ids] = -1
         levels, wins, losses = self.bank[ids, families].unbind(-1)
         self.levels[ids] = levels
         self.success_streak[ids] = wins
         self.failure_streak[ids] = losses
+
+    @property
+    def episode_levels(self):
+        if not self.enabled:
+            return self.levels
+        return torch.where(self.wall_override >= 0, self.wall_override, self.levels)
+
+    def sample_wall_levels(self, ids):
+        """Draw only at spawn. A challenge never replaces the regular curriculum row."""
+        if not self.enabled:
+            return
+        # The first spawn uses the configured initial rows.
+        if not self.cfg.high_wall_finetune and self.control_steps == 0:
+            return
+        wall = self.family_ids[ids] == self.wall
+        draw = torch.rand(ids.shape, device=self.device)
+        if self.cfg.high_wall_finetune:
+            trial = torch.searchsorted(self.wall_cdf, draw, right=True).clamp_max(
+                self.max_level
+            )
+        else:
+            base = self.levels[ids]
+            wall &= (draw < self.cfg.high_wall_challenge_probability) & (
+                base < self.max_level
+            )
+            trial = (base + torch.randint_like(base, 1, 3)).clamp_max(self.max_level)
+        self.wall_override[ids] = torch.where(wall, trial, -1)
 
     def reset(self, ids, positions):
         self.episode_start_pos_w[ids] = positions
@@ -129,9 +177,9 @@ class TerrainCurriculum:
         self.moved |= command[:, :2].norm(dim=1) > 0.1
         data = env.scene["robot"].data
         contact = env.scene["feet_ground_contact"].data
-        self.traversal.advance(
+        return self.traversal.advance(
             self.family_ids,
-            self.levels,
+            self.episode_levels,
             env.scene.env_origins,
             data.root_link_pos_w,
             data.site_pos_w[:, foot_ids],
@@ -157,7 +205,15 @@ class TerrainCurriculum:
         weights = self.base_probabilities * weakness.pow(
             self.cfg.adaptive_sampling_temperature
         )
-        return weights / weights.sum()
+        probabilities = weights / weights.sum()
+        if not self.enabled:
+            return probabilities
+        # Clamp the normalized probability and preserve all other relative odds.
+        current = probabilities[self.wall]
+        target = current.clamp_min(self.cfg.high_wall_min_probability)
+        result = probabilities * ((1 - target) / (1 - current).clamp_min(1e-8))
+        result[self.wall] = target
+        return result
 
     def resample(self, ids):
         """Called after metrics have consumed the completed family's result."""
@@ -201,7 +257,12 @@ class TerrainCurriculum:
         graded = active & (families != self.map.family_names.index("flat"))
         wins = torch.where(graded & success, self.success_streak[ids] + 1, 0)
         losses = torch.where(graded & ~success, self.failure_streak[ids] + 1, 0)
-        up = wins >= torch.where(sparse, 3, 2)
+        required = torch.where(
+            families == self.wall,
+            self.cfg.high_wall_promotion_wins,
+            torch.where(sparse, 3, 2),
+        )
+        up = wins >= required
         down = losses >= torch.where(sparse, 4, 3)
         old = self.levels[ids]
         new = (old + up.long() - down.long()).clamp_(0, self.max_level)
@@ -211,9 +272,14 @@ class TerrainCurriculum:
             self.map.rows // 2, self.map.rows, old.shape, device=self.device
         )
         restart = torch.where(torch.rand(old.shape, device=self.device) < 0.2, 0, high)
-        self.levels[ids] = torch.where(revisit, restart, new)
-        self.success_streak[ids] = torch.where(up, 0, wins)
-        self.failure_streak[ids] = torch.where(down, 0, losses)
+        trial = self.wall_override[ids] >= 0
+        self.levels[ids] = torch.where(trial, old, torch.where(revisit, restart, new))
+        self.success_streak[ids] = torch.where(
+            trial, self.success_streak[ids], torch.where(up, 0, wins)
+        )
+        self.failure_streak[ids] = torch.where(
+            trial, self.failure_streak[ids], torch.where(down, 0, losses)
+        )
         self._store(ids)
 
     def _store(self, ids):
@@ -222,12 +288,13 @@ class TerrainCurriculum:
         )
 
     def origins(self, ids):
-        return self.map.spawn_origins(self.family_ids[ids], self.levels[ids])
+        return self.map.spawn_origins(self.family_ids[ids], self.episode_levels[ids])
 
     def state_dict(self):
         return {
             "family_ids": self.family_ids.clone(),
             "levels": self.levels.clone(),
+            "episode_levels": self.episode_levels.clone(),
             "success_streak": self.success_streak.clone(),
             "failure_streak": self.failure_streak.clone(),
             "control_steps": self.control_steps,

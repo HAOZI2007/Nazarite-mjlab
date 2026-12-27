@@ -39,13 +39,24 @@ def _resolve_task_config(task_id: str, args: SuperMimicTrainConfig):
     if source is None and resume is not None:
         source = resume.parent / "task_config.json"
     settings, snapshot = _read_settings(source) if source is not None else ({}, False)
-    cfg = XZ2SuperMimicCfg()
+    cfg = XZ2SuperMimicCfg(terrain_mode=TASK_MODES[task_id])
     if source is not None:
         sections = set(cfg.to_dict())
         # 完整快照可能主动删去地形家族等字典键，恢复时不得补回默认内容。
         complete = snapshot or sections.issubset(settings)
         _apply_settings(cfg, settings, replace_mappings=complete)
     cfg.terrain.mode = TASK_MODES[task_id]
+    if not args.continue_run:
+        cfg.algo.lr_decay_start_iteration = 0
+    if args.wall_finetune:
+        if resume is None or cfg.terrain.mode != "rough" or not cfg.terrain.curriculum:
+            raise ValueError("--wall-finetune requires --resume and the Rough curriculum")
+        start = 0
+        if args.continue_run:
+            # 先读轮次，使 task_config.json 与优化器共用同一绝对起点。
+            checkpoint = torch.load(resume, map_location="meta", weights_only=False)
+            start = int(checkpoint["iteration"])
+        cfg.start_wall_finetune(start)
     if args.lr_decay_iterations is not None:
         cfg.algo.lr_decay_iterations = args.lr_decay_iterations
     if cfg.algo.lr_decay_iterations <= 0:
@@ -119,6 +130,9 @@ def launch_training(task_id: str, args: SuperMimicTrainConfig) -> Path:
               f"collect_avg={cfg.algo.collect_steps:g}, utd={1.0 / cfg.algo.collect_steps:g}, "
               f"real_avg={real_avg:g}, imag_steps_per_real={imag_steps / real_avg:g}, "
               f"wm_windows_per_real={wm_windows / real_avg:g}, "
+              f"wall_finetune={cfg.terrain.high_wall_finetune}, "
+              f"lr={cfg.algo.learning_rate:g}, lr_final_frac={cfg.algo.lr_final_frac:g}, "
+              f"lr_decay_start={cfg.algo.lr_decay_start_iteration}, "
               f"lr_decay_iterations={cfg.algo.lr_decay_iterations}, "
               f"wm_batch={cfg.algo.wm_batch}, imag_batch={cfg.algo.imag_batch}, "
               f"replay={cfg.algo.replay_capacity}, compile={cfg.algo.compile_imagination}, "

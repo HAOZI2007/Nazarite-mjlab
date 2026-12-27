@@ -23,6 +23,8 @@ def terrain():
 
 
 def course(terrain, *names):
+    # Scenario tests specify level zero, independently of the training defaults.
+    terrain.cfg.high_wall_max_init_level = 0
     count = len(names)
     c = curriculums.TerrainCurriculum(terrain, count, max_init_level=0)
     ids = torch.arange(count)
@@ -36,7 +38,10 @@ def test_initial_rows_and_disabled_curriculum(terrain):
     assert terrain.entity_cfg().max_init_terrain_level == 1
     assert terrain.cfg.slope_angle_range == (10.0, 40.0)
     c = curriculums.TerrainCurriculum(terrain, 32, terrain.cfg.max_init_level)
-    assert c.bank[:, :, 0].max() <= 1
+    assert c.bank[:, torch.arange(terrain.cols) != c.wall, 0].max() <= 1
+    assert c.bank[:, c.wall, 0].max() <= 3
+    assert c.base_probabilities[c.wall].item() == pytest.approx(0.15)
+    assert c.sampling_probabilities().sum().item() == pytest.approx(1.0)
     assert not c.bank[:, terrain.family_names.index("flat")].any()
     disabled = curriculums.TerrainCurriculum(terrain, 3, enabled=False)
     levels = disabled.levels.clone()
@@ -201,6 +206,7 @@ def test_progress_sampling_and_checkpoint(terrain, monkeypatch):
     score()
     assert c.levels.tolist() == [1, 0]
     score()
+    assert c.levels.tolist() == [1, 1]  # Wall promotion takes two wins.
     score()
     assert c.levels.tolist() == [2, 1]
     env.scene["robot"].data.root_link_pos_w.zero_()
@@ -242,3 +248,99 @@ def test_top_level_policy(terrain):
     assert c.levels[0].item() in (0, 5, 6, 7, 8, 9)
     assert c.levels[1:].tolist() == [9, 9, 0]
     assert not c.success_streak.any()
+
+
+def test_wall_probability_floor_and_relative_weights(terrain):
+    c = curriculums.TerrainCurriculum(terrain, 1024)
+    c.success_ema.zero_()
+    c.success_ema[c.wall] = 1
+    probs = c.sampling_probabilities()
+    assert probs[c.wall].item() == pytest.approx(0.12)
+    other = torch.arange(terrain.cols) != c.wall
+    assert probs.sum().item() == pytest.approx(1.0)
+    assert torch.allclose(probs[other] / 0.88, c.base_probabilities[other] / 0.85)
+    c.success_ema.fill_(1)
+    c.success_ema[c.wall] = 0
+    assert c.sampling_probabilities()[c.wall] > 0.15
+
+
+def test_cross_level_wall_trials_leave_streaks_intact(terrain):
+    terrain.cfg.high_wall_challenge_probability = 1.0
+    c = course(terrain, "high_wall", "high_wall", "high_platform")
+    ids = torch.arange(3)
+    c.levels[:] = torch.tensor([3, 8, 0])
+    c.success_streak[0] = 1
+    c.failure_streak[1] = 3
+    c._store(ids)
+    bank = c.bank.clone()
+    c.sample_wall_levels(ids)
+    assert c.episode_levels.tolist() == [3, 8, 0]
+    c.control_steps = 1
+    c.sample_wall_levels(ids)
+    assert c.episode_levels[0].item() in (4, 5)
+    assert c.episode_levels[1:].tolist() == [9, 0]
+    env = make_env(3)
+    env.scene["robot"].data.root_link_pos_w[:, 0] = 3.0
+    c.traversal.passed[:] = True
+    c.update(env, ids, torch.ones(3, 3), ids == 1)
+    assert c.last_success.tolist() == [True, False, True]
+    assert torch.equal(c.bank[:, c.wall], bank[:, c.wall])
+    assert c.episode_counts[c.wall] == 2
+    assert c.success_streak[2] == 1
+    c.set_initial_families(torch.full_like(ids, c.traversal.platform))
+    c.sample_wall_levels(ids)
+    assert not c.episode_levels.any()
+
+
+def test_wall_finetune_levels_and_origins(terrain, monkeypatch):
+    terrain.cfg.high_wall_finetune = True
+    n = 600
+    c = curriculums.TerrainCurriculum(terrain, n)
+    ids = torch.arange(n)
+    c.set_initial_families(torch.full_like(ids, c.wall))
+    monkeypatch.setattr(torch, "rand", lambda *a, **kw: (ids.float() + 0.5) / n)
+    c.sample_wall_levels(ids)
+    assert torch.bincount(c.episode_levels).tolist() == [
+        0,
+        0,
+        0,
+        40,
+        40,
+        40,
+        150,
+        150,
+        90,
+        90,
+    ]
+    terrain.bind(torch.arange(10)[:, None, None].expand(-1, terrain.cols, 3))
+    assert torch.equal(c.origins(ids)[:, 0], c.episode_levels)
+    assert torch.equal(c.state_dict()["episode_levels"], c.episode_levels)
+    assert c.levels.max() <= 3
+
+
+def test_wall_timeout_needs_both_hind_feet_and_continuous_clearance(terrain):
+    c = course(terrain, "high_wall", "high_wall", "high_wall", "high_platform")
+    env = make_env(4)
+    data = env.scene["robot"].data
+    data.root_link_pos_w[:, 0] = 2.5
+    data.site_pos_w[:, :, 0] = 2.2
+    data.site_pos_w[1, 3, 0] = 2.0
+    data.root_link_pos_w[2, 1] = 4.1
+    cmd = torch.ones(4, 3)
+
+    def advance():
+        return c.advance(env, cmd, torch.arange(4))
+
+    for _ in range(49):
+        assert not advance().any()
+    data.root_link_pos_w[2, 1] = 0
+    assert advance().tolist() == [True, False, False, False]
+    data.root_link_pos_w[0, 0] = 2.4
+    data.site_pos_w[1, 3, 0] = 2.2
+    assert not advance().any()
+    data.root_link_pos_w[0, 0] = 2.5
+    for _ in range(48):
+        assert not advance().any()
+    assert advance().tolist() == [False, True, False, False]
+    c.reset(torch.tensor([1]), torch.zeros(1, 2))
+    assert advance().tolist() == [True, False, False, False]

@@ -26,7 +26,9 @@ class SuperMimicTrainConfig:
     max_iterations: int | None = None
     """覆盖runner目标总轮数；未指定时沿用配置，续训仍解释为目标总轮数。"""
     lr_decay_iterations: int | None = None
-    """余弦学习率降至最低比例时的轮次，独立于训练停止轮次。"""
+    """余弦衰减持续轮数，专项微调从加载的轮次起算。"""
+    wall_finetune: bool = False
+    """从 Rough 检查点启动高墙分级微调和新的余弦周期，后续普通续训沿用快照。"""
     save_interval: int | None = None
     """覆盖runner保存间隔；最后一轮也保存，塌缩护栏预警时跳过该保存点。"""
     log_interval: int | None = None

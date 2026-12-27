@@ -1,5 +1,6 @@
 """Regression checks for the XZ2 reference observations and rewards."""
 
+import json
 from importlib import import_module
 
 import pytest
@@ -22,9 +23,11 @@ def test_reference_training_budget(mode):
     assert real == 2560
     assert algo.imag_batch * algo.horizon / real == 6.4
     assert algo.wm_batch * algo.wm_updates * algo.wm_window / real == 8
-    assert real * algo.lr_decay_iterations == 102_400_000
+    assert real * algo.lr_decay_iterations == (
+        153_600_000 if mode == "Rough" else 102_400_000
+    )
     assert cfg.runner.max_iterations == 30_000
-    assert algo.lr_final_frac == 0.03
+    assert algo.lr_final_frac == (0.10 if mode == "Rough" else 0.03)
 
 
 def test_override_decay_independently_of_training_limit():
@@ -37,6 +40,39 @@ def test_override_decay_independently_of_training_limit():
         training._resolve_task_config(
             task_id, training.SuperMimicTrainConfig(lr_decay_iterations=0)
         )
+
+
+def test_wall_finetune_resume_schedule(tmp_path):
+    task_id = "Nazarite-XZ2-SuperMimic-Rough"
+    resume = tmp_path / "model.pt"
+    torch.save({"iteration": 50_000}, resume)
+    snapshot = tmp_path / "task_config.json"
+    old = {"algo": {"lr_decay_iterations": 40_000, "lr_final_frac": 0.03}}
+    snapshot.write_text(json.dumps({"config": old}))
+    args = training.SuperMimicTrainConfig(resume=resume, continue_run=True)
+    regular, _, _ = training._resolve_task_config(task_id, args)
+    assert regular.algo.lr_decay_iterations == 40_000
+    assert regular.algo.lr_final_frac == 0.03
+    tune = training.SuperMimicTrainConfig(
+        resume=resume, continue_run=True, wall_finetune=True
+    )
+    cfg, _, _ = training._resolve_task_config(task_id, tune)
+    assert cfg.terrain.high_wall_finetune
+    assert cfg.algo.lr_decay_start_iteration == 50_000
+    assert cfg.algo.lr_decay_iterations == 20_000
+    assert cfg.algo.learning_rate == 1e-4
+    assert cfg.algo.lr_final_frac == 0.10
+    snapshot.write_text(json.dumps({"config": cfg.to_dict()}))
+    torch.save({"iteration": 55_000}, resume)
+    restored, _, _ = training._resolve_task_config(task_id, args)
+    assert restored.terrain.high_wall_finetune
+    assert restored.algo.lr_decay_start_iteration == 50_000
+    warm, _, _ = training._resolve_task_config(
+        task_id, training.SuperMimicTrainConfig(resume=resume)
+    )
+    assert warm.algo.lr_decay_start_iteration == 0
+    with pytest.raises(ValueError, match="wall-finetune"):
+        training._resolve_task_config("Nazarite-XZ2-SuperMimic-Flat", tune)
 
 
 def make_task_and_state():

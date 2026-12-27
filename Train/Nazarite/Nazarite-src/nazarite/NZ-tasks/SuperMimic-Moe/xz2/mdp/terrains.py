@@ -103,7 +103,7 @@ def reference_generator(cfg) -> TerrainGeneratorCfg:
     """Retain the Ri-5036 grid and course while using the requested XZ2 terrains."""
     size = tuple(cfg.patch_size_m)
     stair_border = (size[0] - 2.5 - 2 * 5 * 0.35) / 2
-    return TerrainGeneratorCfg(
+    generator = TerrainGeneratorCfg(
         seed=cfg.seed,
         size=size,
         num_rows=cfg.core_rows,
@@ -160,7 +160,7 @@ def reference_generator(cfg) -> TerrainGeneratorCfg:
                 max_merge_distance=3,
             ),
             "high_wall": BoxHighWallTerrainCfg(
-                proportion=0.10,
+                proportion=cfg.high_wall_base_probability,
                 wall_height_range=(0.05, 0.30),
                 wall_thickness=0.08,
             ),
@@ -171,6 +171,17 @@ def reference_generator(cfg) -> TerrainGeneratorCfg:
             ),
         },
     )
+
+    # Preserve relative weights among all seven non-wall families.
+    others = [
+        tile for name, tile in generator.sub_terrains.items() if name != "high_wall"
+    ]
+    total = sum(tile.proportion for tile in others)
+    if not 0 < cfg.high_wall_base_probability < 1:
+        raise ValueError("high_wall_base_probability must be between zero and one")
+    for tile in others:
+        tile.proportion *= (1 - cfg.high_wall_base_probability) / total
+    return generator
 
 
 def clean_look(terrain):

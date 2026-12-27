@@ -86,9 +86,10 @@ of 32 steps. This gives 6.4 imagined steps per new real transition over each
 pair of iterations. The startup field `utd` counts policy updates per vectorized
 control step. The field `imag_steps_per_real` compares transition counts.
 
-The cosine decay reaches 3% at iteration 40,000, after 102.4 million new
-transitions excluding prefill. The training limit remains 100,000. Use
-`--lr-decay-iterations` to change the decay endpoint independently of
+New Rough runs decay to 10% at iteration 60,000, after 153.6 million new
+transitions excluding prefill. Flat retains 3% at iteration 40,000. The
+training limit remains 100,000. Use `--lr-decay-iterations` to change
+the cosine decay duration independently of
 `--max-iterations`. Changing `--num-envs` alone leaves the batches and
 schedule fixed. Resuming uses the saved task configuration by default.
 
@@ -126,9 +127,10 @@ six-row configuration still builds six rows.
 ### Rough terrain curriculum
 
 The eight terrain families use levels 0–9. Each environment starts at level
-0 or 1 for each family and keeps separate levels and streaks when switching
-families. Flat stays at 0. Use `--continue-run` with `--resume` to restore
-these records and sampling statistics. Playback samples tiles independently.
+0–3 on walls, 0 on flat ground and 0–1 elsewhere. It keeps separate levels
+and streaks when switching families. Use `--continue-run True` with `--resume`
+to restore these records and sampling statistics. Playback samples tiles
+independently and has no early wall timeout.
 
 Wall and platform episodes start facing world +X. The inverted pyramid
 (`stairs_down`) starts at the bottom, so it trains climbing. By default,
@@ -138,13 +140,16 @@ episodes use 0.3–1.0 m/s, zero lateral speed and heading correction toward
 +X. Other samples retain the usual command distribution.
 
 - The body must finish at least 0.4 m beyond the far wall face without
-  bypassing the wall sideways.
+  bypassing the wall sideways. When the body stays beyond this line and
+  both hind feet stay beyond the wall for one second, training ends that
+  episode early as a successful timeout. A fall takes priority. The regular
+  20-second limit keeps its original final-position check.
 - To climb a platform or inverted staircase, the body must reach the top
   region with at least one front and one hind foot supporting it there for
   0.2 s continuously. Walking on after landing preserves the result.
   A fall invalidates the episode.
-- Ramps, walls and platforms need three consecutive successes to advance
-  and four failures to drop. Stairs and random grids use two and three.
+- Walls need two consecutive successes to advance and four failures to drop.
+  Ramps and platforms use three and four. Stairs and grids use two and three.
   Ramps and ordinary terrain use distance thresholds. At level 9, mastering
   a staircase or grid revisits level 0 with 20% probability or levels 5–9
   otherwise. Ramps, walls and platforms stay at the top after promotion.
@@ -154,7 +159,36 @@ family in proportion to its base weight times `0.25 + 1 - success_ema`.
 The moving average starts at 0.5 and updates with weight 0.05 for each
 batch of active episodes in that family. In TensorBoard, compare
 `TerrainTraversalSuccess` (task completion), `TerrainSuccess` (survival)
-and `TerrainLevel` for the completed family.
+and `TerrainLevel` for the completed family. The logged level is the actual
+row attempted before promotion.
+
+Walls have a 15% base probability and at least 12% of the normalized
+adaptive reset probability. The other seven families retain their relative
+base weights. These probabilities apply to draws at reset. The fraction of
+active environments varies with episode duration. After initial spawning,
+20% of eligible wall draws try one or two levels above the regular row.
+Such trials contribute to the success average without changing the regular
+row or streaks.
+
+### Fine-tuning an existing Rough policy on walls
+
+From `Train/Nazarite`, set `CHECKPOINT` to the path of a Rough checkpoint.
+For a checkpoint at iteration 50,000, run
+
+```bash
+uv run python Nazarite-src/scripts/train_xz2_supermimic.py \
+  Nazarite-XZ2-SuperMimic-Rough --device cuda:0 --num-envs 1024 \
+  --resume "$CHECKPOINT" --continue-run True --wall-finetune True \
+  --max-iterations 70000
+```
+
+This starts a new 20,000-iteration cosine schedule at the restored iteration.
+The base rate decays from 1e-4 to 1e-5. The default actor multiplier is 4.
+Wall draws use levels 3–5, 6–7 and 8–9 with probabilities 20%, 50% and 30%,
+uniform within each group. The regular wall level and streaks are preserved.
+Other families keep their own curricula. The new run saves the sampling mode
+and schedule origin. To continue that run, omit `--wall-finetune True` so
+the decay clock keeps advancing. Passing it again starts another cycle.
 
 The XZ2 forward-kinematics implementation reads link transforms and joint axes
 from `nazarite/config/robot_config/xz2_cfg.py`'s MJCF. The policy history order

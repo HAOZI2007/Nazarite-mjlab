@@ -14,6 +14,22 @@ class XZ2SuperMimicCfg(BaseConfig):
 
     algorithm = "moe_history"
 
+    def __init__(self, terrain_mode="flat"):
+        super().__init__()
+        self.terrain.mode = terrain_mode
+        if terrain_mode == "rough":
+            # 1024 × 2.5 × 60,000 = 1.536 亿条真实转移，不含预填。
+            self.algo.lr_decay_iterations = 60_000
+            self.algo.lr_final_frac = 0.10
+
+    def start_wall_finetune(self, iteration: int):
+        """在指定轮次重新开始一次高墙专项余弦衰减，后续续训读取配置快照。"""
+        self.terrain.high_wall_finetune = True
+        self.algo.learning_rate = 1e-4
+        self.algo.lr_final_frac = 0.10
+        self.algo.lr_decay_iterations = 20_000
+        self.algo.lr_decay_start_iteration = iteration
+
     @dataclass
     class algo(SuperMimicConfig):
         """本机器人的实际训练配方；驱动策略参数在runner.driver中维护。"""
@@ -234,7 +250,15 @@ class XZ2SuperMimicCfg(BaseConfig):
         stairs_step_width_range = (0.35, 0.25)
         outer_flat_width_m = 20.0
         max_init_level = 1
+        high_wall_base_probability = 0.15
+        high_wall_min_probability = 0.12  # 自适应归一化后的重采样概率下限。
+        high_wall_max_init_level = 3
+        high_wall_promotion_wins = 2
+        high_wall_challenge_probability = 0.20  # 常规训练偶尔尝试高 1–2 级。
+        high_wall_finetune = False  # 专项微调按下列分组直接抽取，不改写常规等级。
+        high_wall_level_groups = ((3, 5, 0.20), (6, 7, 0.50), (8, 9, 0.30))
         high_wall_crossing_clearance = 0.4
+        high_wall_hold_s = 1.0  # 连续越过判定线且未摔倒，提前按超时结束。
         landing_hold_s = 0.2
         adaptive_type_sampling = True
         adaptive_sampling_floor = 0.25

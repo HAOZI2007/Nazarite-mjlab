@@ -193,10 +193,11 @@ class XZ2TransitionAdapter:
             return
         terrain = self.raw_env.scene.terrain
         assert terrain is not None
+        self.terrain_curriculum.sample_wall_levels(ids)
         terrain.env_origins[ids] = self.terrain_curriculum.origins(ids)
         # 同步原生可视化元数据，课程计算仍只有当前adapter这一处。
         terrain.terrain_levels[ids] = (
-            self.terrain_curriculum.levels[ids] + self.map.row_offset
+            self.terrain_curriculum.episode_levels[ids] + self.map.row_offset
         )
         terrain.terrain_types[ids] = (
             self.terrain_curriculum.family_ids[ids] + self.map.rings
@@ -342,24 +343,37 @@ class XZ2TransitionAdapter:
             self.terrain_curriculum.control_steps = self.raw_env.common_step_counter
         # reset写入内部副本，外部final和此前next_state保持独立。
         self._state = final.detached_clone()
-        done_ids = (terminated | truncated).nonzero().flatten()
-        self.terrain_curriculum.advance(self.raw_env, before.command, self.task.foot_ids)
-        self.terrain_curriculum.update(
-            self.raw_env, done_ids, before.command, terminated
+        early_timeout = self.terrain_curriculum.advance(
+            self.raw_env, before.command, self.task.foot_ids
         )
+        if early_timeout is not None:
+            truncated = truncated | (early_timeout & ~terminated)
+        done_ids = (terminated | truncated).nonzero().flatten()
         episode_metrics = {}
         if done_ids.numel():
+            # Record actual spawn levels before promotion. Only successful early
+            # timeouts need a shorter denominator for the logged reward rates.
+            levels = self.terrain_curriculum.episode_levels[done_ids].float()
+            self.terrain_curriculum.update(
+                self.raw_env, done_ids, before.command, terminated
+            )
+            duration = self.cfg.env.episode_length_s
+            if early_timeout is not None:
+                duration = torch.where(
+                    early_timeout[done_ids] & ~terminated[done_ids],
+                    self.raw_env.episode_length_buf[done_ids].clamp_min(1)
+                    * self.step_dt,
+                    duration,
+                )
             episode_metrics = {
-                f"episode_reward/{name}": self._episode_reward_sums[name][
-                    done_ids
-                ].mean()
-                / self.cfg.env.episode_length_s
+                f"episode_reward/{name}": (
+                    self._episode_reward_sums[name][done_ids] / duration
+                ).mean()
                 for name in self._reward_names
             }
             family_ids = self.terrain_curriculum.family_ids[done_ids]
             survived = (~terminated[done_ids]).to(torch.float32)
             traversed = self.terrain_curriculum.last_success[done_ids].to(torch.float32)
-            levels = self.terrain_curriculum.levels[done_ids].to(torch.float32)
             for family_id, family_name in enumerate(self.map.family_names):
                 selected = family_ids == family_id
                 if selected.any():
@@ -397,7 +411,7 @@ class XZ2TransitionAdapter:
             / standing_count,
         )
         self.last_metrics.update(
-            terrain_level=self.terrain_curriculum.levels.float().mean(),
+            terrain_level=self.terrain_curriculum.episode_levels.float().mean(),
             command_stage_iteration=float(self.command_curriculum.iteration),
         )
         assert self._state is not None
