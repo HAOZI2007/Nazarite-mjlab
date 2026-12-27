@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from sim2sim.xz2.him.main import ACTION_SCALE, DEFAULT_Q, JOINT_NAMES
+from sim2sim.xz2.supermimic_moe.export import RUN
 from sim2sim.xz2.supermimic_moe.main import (
     SCENE,
     SuperMimicXZ2IO,
@@ -42,6 +43,40 @@ def test_supermimic_xz2_io_matches_training_control_contract():
     np.testing.assert_allclose(io.action_offset, DEFAULT_Q)
     np.testing.assert_array_equal(io.action_scale, ACTION_SCALE)
     np.testing.assert_allclose(io.data.ctrl[io.ctrl_ids], DEFAULT_Q)
+
+
+def test_exported_actuators_match_training_snapshot():
+    snapshot = RUN / "task_config.json"
+    if not POLICY.is_file() or not snapshot.is_file():
+        pytest.skip("Requires local training snapshot and exported ONNX")
+    cfg = json.loads(snapshot.read_text())["config"]
+    control = cfg["control"]
+    policy = SuperMimicMoEPolicy(POLICY, joint_names=JOINT_NAMES)
+    assert policy.actuator_limits is not None
+    io = SuperMimicXZ2IO(SCENE, tuple(cfg["init_state"]["pos"]), 0.0)
+    model = io.model
+    # Ensure matching HIM defaults cannot mask a missing policy override.
+    model.dof_armature[io.qvel_ids] = 0
+    model.actuator_forcerange[io.ctrl_ids] = [-10, 10]
+    model.actuator_gainprm[io.ctrl_ids, 0] = 5
+    io.configure_policy(policy)
+    assert io.velocity_limit == control["velocity_limit"]
+    assert io.decimation == control["decimation"]
+    assert model.opt.timestep == cfg["sim"]["timestep"]
+    for i, name in enumerate(JOINT_NAMES):
+        kind = name.split("_")[1]
+        act = io.ctrl_ids[i]
+        joint = model.joint(name)
+        assert model.actuator_trnid[act, 0] == joint.id
+        assert model.dof_armature[joint.dofadr[0]] == control["armature"][kind]
+        assert model.actuator_forcelimited[act]
+        limit = control["effort_limit"][kind]
+        np.testing.assert_allclose(model.actuator_forcerange[act], [-limit, limit])
+        kp, kd = control["stiffness"][kind], control["damping"][kind]
+        assert model.actuator_gainprm[act, 0] == kp
+        np.testing.assert_allclose(model.actuator_biasprm[act, :3], [0, -kp, -kd])
+        assert io.action_scale[i] == control["action_scales"][kind]
+        assert io.action_offset[i] == pytest.approx(cfg["init_state"]["default_joint"][name])
 
 
 def test_policy_history_order_reset_and_action_contract():

@@ -4,9 +4,9 @@
   "inference_action": "deterministic_mean",
   "input_shape": [
     null,
-    225
+    235
   ],
-  "observation_dim": 45,
+  "observation_dim": 47,
   "history_length": 5,
   "observation_layout": [
     {
@@ -15,10 +15,6 @@
     },
     {
       "name": "projected_gravity_body",
-      "width": 3
-    },
-    {
-      "name": "velocity_command_body_xy_world_yaw",
       "width": 3
     },
     {
@@ -32,6 +28,14 @@
     {
       "name": "previous_unscaled_action",
       "width": 12
+    },
+    {
+      "name": "velocity_command_body_xy_world_yaw",
+      "width": 3
+    },
+    {
+      "name": "gait_phase_sin_cos",
+      "width": 2
     }
   ],
   "joint_names": [
@@ -76,37 +80,108 @@
     0.97798,
     -1.84096
   ],
-  "stance_precompensation": [
-    -0.087352,
-    0.005355,
-    0.188226,
-    0.079653,
-    0.002688,
-    0.172617,
-    0.078949,
-    0.006271,
-    0.17587,
-    -0.085212,
-    0.003527,
-    0.185149
-  ],
   "action_scales": [
     0.25,
+    0.5,
+    0.5,
     0.25,
+    0.5,
+    0.5,
     0.25,
+    0.5,
+    0.5,
     0.25,
-    0.25,
-    0.25,
-    0.25,
-    0.25,
-    0.25,
-    0.25,
-    0.25,
-    0.25
+    0.5,
+    0.5
   ],
-  "joint_target_formula": "default_joint_positions + stance_precompensation + actions * action_scales",
+  "joint_target_lower": [
+    -0.523599,
+    -1.570796,
+    -2.722714,
+    -1.047198,
+    -1.570796,
+    -2.722714,
+    -1.047198,
+    -1.570796,
+    -2.722714,
+    -0.523599,
+    -1.570796,
+    -2.722714
+  ],
+  "joint_target_upper": [
+    1.047198,
+    1.570796,
+    -0.689405,
+    0.523599,
+    1.570796,
+    -0.689405,
+    0.523599,
+    2.617994,
+    -0.689405,
+    1.047198,
+    2.617994,
+    -0.689405
+  ],
+  "joint_target_formula": "clip(default_joint_positions + actions * action_scales, joint_target_lower, joint_target_upper)",
   "joint_target_coordinate": "encoder",
-  "simulation_physical_target_formula": "default_joint_positions + stance_precompensation + actions * action_scales",
+  "simulation_physical_target_formula": "clip(default_joint_positions + actions * action_scales, joint_target_lower, joint_target_upper) - encoder_bias",
+  "joint_velocity_limit_rad_s": 15.0,
+  "joint_stiffness": [
+    32.5,
+    32.5,
+    35.5,
+    32.5,
+    32.5,
+    35.5,
+    32.5,
+    32.5,
+    35.5,
+    32.5,
+    32.5,
+    35.5
+  ],
+  "joint_damping": [
+    1.9,
+    1.9,
+    1.8,
+    1.9,
+    1.9,
+    1.8,
+    1.9,
+    1.9,
+    1.8,
+    1.9,
+    1.9,
+    1.8
+  ],
+  "joint_armature": [
+    0.025392063,
+    0.025392063,
+    0.025392063,
+    0.025392063,
+    0.025392063,
+    0.025392063,
+    0.025392063,
+    0.025392063,
+    0.025392063,
+    0.025392063,
+    0.025392063,
+    0.025392063
+  ],
+  "joint_effort_limit": [
+    31.7,
+    31.7,
+    31.7,
+    31.7,
+    31.7,
+    31.7,
+    31.7,
+    31.7,
+    31.7,
+    31.7,
+    31.7,
+    31.7
+  ],
   "control_dt_seconds": 0.02,
   "command_frame": "body_xy_world_yaw",
   "observation_semantics": "blind_proprioception_and_body_xy_world_yaw_command",
@@ -122,7 +197,7 @@
     "gate": "softmax_over_experts",
     "current_frame_fused_with_latent": true
   },
-  "actor_input_dim": 80,
+  "actor_input_dim": 82,
   "actor_input_order": "latent_body_velocity_current_frame",
   "velocity_input": "estimated_current_body_linear_velocity",
   "velocity_estimation": {
@@ -138,10 +213,13 @@
     "supervision": "same_time_real_state_mse"
   },
   "gait_phase": {
-    "observed": false,
-    "columns": [],
+    "observed": true,
+    "columns": [
+      45,
+      46
+    ],
     "clock": "episode_elapsed_time",
-    "period_seconds": null,
+    "period_seconds": 0.6,
     "phase_formula": "(round(episode_elapsed_time / control_dt) % (period / control_dt)) / (period / control_dt)",
     "feature_order": [
       "sin(2*pi*phase)",
@@ -149,12 +227,13 @@
     ],
     "command_magnitude_formula": "l2(command[:2]) + abs(command[2])",
     "moving_condition": "command_magnitude > standing_command_threshold",
-    "standing_command_threshold": null,
-    "standing_features": "zero"
+    "standing_command_threshold": 0.1,
+    "standing_features": "zero",
+    "mask_entire_history": true
   },
   "reference_commit": "d9eee9b3f248e5300e636c433255db2c1c3e086a",
   "format": "supermimic_moe_velocity_policy_v1",
-  "iteration": 77000,
+  "iteration": 70000,
   "input_name": "obs_history",
   "output_name": "actions",
   "dtype": "float32",

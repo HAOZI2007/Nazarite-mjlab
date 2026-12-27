@@ -64,6 +64,8 @@ def deployment_metadata(cfg, *, algorithm, actor) -> dict:
         "joint_velocity_limit_rad_s": control.velocity_limit,
         "joint_stiffness": [control.stiffness[name.split("_")[1]] for name in JOINT_NAMES],
         "joint_damping": [control.damping[name.split("_")[1]] for name in JOINT_NAMES],
+        "joint_armature": [control.armature[name.split("_")[1]] for name in JOINT_NAMES],
+        "joint_effort_limit": [control.effort_limit[name.split("_")[1]] for name in JOINT_NAMES],
         "control_dt_seconds": float(cfg.sim.timestep * cfg.control.decimation),
         "command_frame": command_frame,
         "observation_semantics": ("blind_proprioception_and_heading_velocity_command" if cfg.reward.tracking_linear_frame == "heading"

@@ -33,6 +33,8 @@ class SuperMimicXZ2IO(XZ2IO):
     velocity_limit: float | None = None
 
     def configure_policy(self, policy: SuperMimicMoEPolicy) -> None:
+        self.model.opt.solver = mujoco.mjtSolver.mjSOL_CG
+        self.model.opt.ccd_iterations = 50
         self.action_scale[:] = policy.action_scales
         self.velocity_limit = policy.velocity_limit
         if policy.joint_gains is not None:
@@ -40,6 +42,15 @@ class SuperMimicXZ2IO(XZ2IO):
             self.model.actuator_gainprm[self.ctrl_ids, 0] = kp
             self.model.actuator_biasprm[self.ctrl_ids, 1] = -kp
             self.model.actuator_biasprm[self.ctrl_ids, 2] = -kd
+        if policy.actuator_limits is not None:
+            armature, effort = policy.actuator_limits
+            self.model.dof_armature[self.qvel_ids] = armature
+            self.model.actuator_forcerange[self.ctrl_ids] = np.column_stack(
+                (-effort, effort)
+            )
+            # Refresh inertia-dependent constants before restoring the spawn state.
+            mujoco.mj_setConst(self.model, self.data)
+        self.reset()
 
     def step(self) -> None:
         limit = self.velocity_limit
@@ -153,7 +164,7 @@ def main() -> None:
         f"[XZ2 SuperMimic-MoE] 5x{policy.frame_dim} history, 50 Hz control / 200 Hz physics"
     )
     try:
-        if args.gamepad:
+        if args.gamepad and not args.headless:
             try:
                 gamepad = GamepadController(
                     args.gamepad_device,

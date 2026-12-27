@@ -123,6 +123,25 @@ class SuperMimicMoEPolicy:
                     "Expected 12 finite non-negative stiffness and damping gains"
                 )
             self.joint_gains = gains
+        # Older ONNX files rely on the XZ2 model for inertia and torque limits.
+        self.actuator_limits = None
+        if "joint_armature" in metadata or "joint_effort_limit" in metadata:
+            if self.joint_gains is None or "action_scales" not in metadata:
+                raise ValueError("Incomplete XZ2 actuator metadata")
+            armature, effort = (
+                np.asarray(json.loads(metadata.get(key, "null")), dtype=np.float64)
+                for key in ("joint_armature", "joint_effort_limit")
+            )
+            if (
+                armature.shape != (ACTION_DIM,)
+                or effort.shape != (ACTION_DIM,)
+                or not np.isfinite(armature).all()
+                or not np.isfinite(effort).all()
+                or (armature < 0).any()
+                or (effort <= 0).any()
+            ):
+                raise ValueError("Invalid XZ2 joint armature or effort limit")
+            self.actuator_limits = armature, effort
         phase = json.loads(metadata.get("gait_phase", "{}"))
         self.period = (
             float(phase.get("period_seconds", 0.6))
