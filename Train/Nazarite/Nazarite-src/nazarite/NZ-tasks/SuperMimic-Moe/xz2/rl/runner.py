@@ -108,6 +108,7 @@ class XZ2SuperMimicRunner(SuperMimicRunner):
                 "action_rms",
                 "base_height",
                 "fast_yaw",
+                "flat_env_fraction",
                 "flat_command_draws",
                 "flat_low_speed_draws",
                 "flat_low_speed_fraction",
@@ -177,7 +178,14 @@ class XZ2SuperMimicRunner(SuperMimicRunner):
 
     def _checkpoint_state(self):
         checkpoint = super()._checkpoint_state()
-        checkpoint["xz2_task"] = {"curriculum": self.env.curriculum_state_dict()}
+        checkpoint["xz2_task"] = {
+            "curriculum": self.env.curriculum_state_dict(),
+            "schedule": {
+                "anchor": self.learner.lr_anchor,
+                "multiplier": self.learner.lr_multiplier,
+                "ramp_start": self.learner.ramp_start,
+            },
+        }
         return checkpoint
 
     def save(self, path):
@@ -187,11 +195,44 @@ class XZ2SuperMimicRunner(SuperMimicRunner):
         ):
             super().save(path)
 
+    def _restore_schedule(self, checkpoint):
+        """沿用已有曲线或衔接新终点。显式高墙专项新周期仍按指定起点启动。"""
+        cfg = self.config
+        saved = checkpoint["config"]
+        if cfg.lr_decay_start_iteration != saved.get("lr_decay_start_iteration", 0):
+            return
+        learner = self.learner
+        schedule = checkpoint.get("xz2_task", {}).get("schedule", {})
+        learner.lr_multiplier = schedule.get("multiplier", 1.0)
+        learner.ramp_start = schedule.get("ramp_start", 0)
+        # Critic 使用不含 Actor 爬坡因子的基础学习率。旧检查点也保存了此值。
+        rate = float(checkpoint["learner"]["critic"]["param_groups"][0]["lr"])
+        if cfg.lr_decay_iterations == saved["lr_decay_iterations"]:
+            learner.lr_anchor = schedule.get("anchor")
+            if not schedule and cfg.learning_rate == saved["learning_rate"]:
+                # 旧格式未保存回滚倍率，按已执行的基础学习率反推。
+                expected = learner.base_rate(self.iteration)
+                if expected > 0:
+                    learner.lr_multiplier = rate / expected
+            return
+        end = cfg.lr_decay_start_iteration + cfg.lr_decay_iterations
+        if end <= self.iteration:
+            raise ValueError(
+                "Changed decay schedule must end after the resume iteration"
+            )
+        learner.lr_anchor = (self.iteration, rate / learner.lr_multiplier)
+        print(
+            f"[INFO] Continuing cosine decay from base lr={rate:.8g} "
+            f"at iteration {self.iteration} to iteration {end}",
+            flush=True,
+        )
+
     def load(self, path, *, continue_run=False, reset_critic=False):
         checkpoint = super().load(
             path, continue_run=continue_run, reset_critic=reset_critic
         )
         if continue_run:
+            self._restore_schedule(checkpoint)
             saved = checkpoint.get("xz2_task", {}).get("curriculum")
             if saved is None:
                 self.env.resume_progress(self.iteration)

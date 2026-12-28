@@ -27,6 +27,10 @@ from .state_spec import (
     CONTEXT_FLAT_TERRAIN,
     PREVIOUS_ACTION,
     PREVIOUS_PREVIOUS_ACTION,
+    STAND_ACTION_VARIANCE,
+    STAND_ACTIVE,
+    STAND_LOAD_VARIANCE,
+    STAND_MEAN,
 )
 
 
@@ -43,6 +47,44 @@ def _stuck_penalty(cfg, cmd_x, progress, flat):
     )
 
 
+def _flat_standing(task, state):
+    magnitude = state.command[:, :2].norm(dim=-1) + state.command[:, 2].abs()
+    standing = magnitude <= task.cfg.reward.stand_still_command_threshold
+    flat = state.context[:, CONTEXT_FLAT_TERRAIN].bool() & task.cfg.flat_walk_enabled
+    return magnitude, standing, flat
+
+
+def _standing_speed(cfg, velocity):
+    return (
+        velocity[:, :2].norm(dim=-1) + cfg.stand_load_yaw_radius * velocity[:, 2].abs()
+    )
+
+
+def advance_standing_statistics(task, state, action, next_physical):
+    """指数加权总体方差。首个有效样本直接初始化，避免带入行走和重置动作。"""
+    cfg = task.cfg.reward
+    _, standing, flat = _flat_standing(task, state)
+    speed = _standing_speed(cfg, task.tracking_velocity(state))
+    active = flat & standing & (speed < cfg.stand_load_speed_range[1])
+    # 统计原始足力而非份额，四足同步起伏时仍有信号。
+    load = next_physical[:, FOOT_CONTACT_FORCE].reshape(-1, 4, 3)[..., 2].abs()
+    sample = torch.cat((action, load / cfg.stand_load_scale_n), -1)
+    previous = state.memory[:, STAND_MEAN]
+    keep = task.stand_decay * (active & state.memory[:, STAND_ACTIVE].bool()).to(
+        action.dtype
+    )
+    delta = previous - sample
+    mean = sample + keep[:, None] * delta
+    # V' = d * V + d * (1 - d) * (x - mean)^2。分别对关节和足端取均值。
+    changes = delta.square()
+    variance = keep[:, None] * (
+        state.memory[:, STAND_ACTION_VARIANCE:STAND_ACTIVE]
+        + (1 - keep[:, None])
+        * torch.stack((changes[:, :12].mean(-1), changes[:, 12:].mean(-1)), -1)
+    )
+    return torch.cat((mean, variance, active[:, None].to(action.dtype)), -1)
+
+
 def _standing_load_terms(cfg, force, velocity, flat_standing):
     """四脚按世界系垂向力分配承重。停车时随减速平滑加入约束。"""
     load = force[..., 2].abs()
@@ -51,13 +93,11 @@ def _standing_load_terms(cfg, force, velocity, flat_standing):
     balance = (4 * share - 1).square().mean(-1)
     support = (1 - share / cfg.stand_min_force_ratio).clamp_min(0).square().mean(-1)
     slow, fast = cfg.stand_load_speed_range
-    speed = (
-        velocity[:, :2].norm(dim=-1) + cfg.stand_load_yaw_radius * velocity[:, 2].abs()
-    )
+    speed = _standing_speed(cfg, velocity)
     # 门控不反传，避免想象策略通过加速来降低承重惩罚。
     t = ((fast - speed.detach()) / (fast - slow)).clamp(0, 1)
     gate = flat_standing * t.square() * (3 - 2 * t)
-    return balance * gate, support * gate
+    return balance * gate, support * gate, gate
 
 
 def reference_reward_terms(task, state, action, next_state, failure):
@@ -68,9 +108,7 @@ def reference_reward_terms(task, state, action, next_state, failure):
     joint = physical[:, JOINT_OFFSET] + task.default_joint_pos
     lower, upper = task.joint_limits.unbind(-1)
     tilt_rate = physical[:, ANGULAR_BODY][:, :2].square().sum(-1)
-    command_magnitude = state.command[:, :2].norm(dim=-1) + state.command[:, 2].abs()
-    standing = command_magnitude <= cfg.stand_still_command_threshold
-    flat = state.context[:, CONTEXT_FLAT_TERRAIN].bool() & task.cfg.flat_walk_enabled
+    command_magnitude, standing, flat = _flat_standing(task, state)
     foot_speed_squared = physical[:, FOOT_VELOCITY_XY].reshape(-1, 4, 2).square().sum(-1)
     # 起点命令定方向，终点速度保留对想象轨迹的梯度。纯侧移与原地转向不计。
     cmd_x = state.command[:, 0]
@@ -80,7 +118,7 @@ def reference_reward_terms(task, state, action, next_state, failure):
     pitch_error = (pitch.abs() - math.radians(cfg.flat_pitch_tolerance_deg)).clamp_min(0)
     terms = {
         "stuck": _stuck_penalty(cfg, cmd_x, progress, flat),
-        "flat_pitch": pitch_error.square() * flat,
+        "flat_pitch": (pitch_error / math.radians(cfg.flat_pitch_scale_deg)).square() * flat,
         "track_linear_velocity": torch.exp(-(velocity[:, :2] - state.command[:, :2]).square().sum(-1)
                                             / cfg.tracking_linear_variance),
         "track_angular_velocity": torch.exp(-(velocity[:, 2] - state.command[:, 2]).square()
@@ -100,9 +138,11 @@ def reference_reward_terms(task, state, action, next_state, failure):
         "joint_acc_l2": physical[:, JOINT_ACCELERATION].square().sum(-1),
     }
     force = physical[:, FOOT_CONTACT_FORCE].reshape(-1, 4, 3)
-    terms["stand_load_balance"], terms["stand_foot_support"] = _standing_load_terms(
+    terms["stand_load_balance"], terms["stand_foot_support"], gate = _standing_load_terms(
         cfg, force, velocity, flat & standing
     )
+    terms["stand_action_variance"] = next_state.memory[:, STAND_ACTION_VARIANCE] * gate
+    terms["stand_load_variance"] = next_state.memory[:, STAND_LOAD_VARIANCE] * gate
     terms["stumble"] = (force[..., :2].norm(dim=-1) > cfg.stumble_ratio * force[..., 2].abs()).any(dim=1).float()
     terms["joint_torques_l2"] = physical[:, JOINT_TORQUE].square().sum(-1)
     terms["leg_collision"] = (physical[:, LEG_CONTACT_FORCE] > cfg.leg_collision_force_threshold).any(dim=-1).float()

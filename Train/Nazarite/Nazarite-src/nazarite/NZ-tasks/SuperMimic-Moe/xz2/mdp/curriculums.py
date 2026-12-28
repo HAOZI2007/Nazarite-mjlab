@@ -1,6 +1,7 @@
 # Copyright (c) 2026-2027 zh
 """内容：保持固定HIM速度范围，按XZ2 HIM行走表现升降地形难度。"""
 
+import math
 from copy import deepcopy
 
 import numpy as np
@@ -84,6 +85,7 @@ class TerrainCurriculum:
             ],
             device=device,
         )
+        self.min_flat_count = 0
         self.traversal = None
         if self.enabled:
             if (
@@ -92,6 +94,7 @@ class TerrainCurriculum:
                 or self.cfg.adaptive_sampling_temperature <= 0
                 or self.cfg.adaptive_warmup_episodes < 0
                 or not 0 <= self.cfg.high_wall_min_probability < 1
+                or not 0 <= self.cfg.flat_min_fraction < 1 - self.cfg.high_wall_min_probability
                 or not 0 <= self.cfg.high_wall_challenge_probability <= 1
                 or self.cfg.high_wall_max_init_level < 0
                 or self.cfg.high_wall_promotion_wins < 1
@@ -100,6 +103,8 @@ class TerrainCurriculum:
                 raise ValueError("Invalid terrain curriculum configuration")
             self.traversal = ObstacleTraversal(terrain_map, num_envs, device)
             self.wall = self.traversal.wall
+            self.flat = self.map.family_names.index("flat")
+            self.min_flat_count = math.ceil(num_envs * self.cfg.flat_min_fraction)
             if self.cfg.high_wall_finetune:
                 weights = np.zeros(self.map.rows)
                 for lo, hi, weight in self.cfg.high_wall_level_groups:
@@ -114,7 +119,7 @@ class TerrainCurriculum:
             self.bank[:, :, 0].random_(0, min(max_init_level, self.max_level) + 1)
             wall_max = min(self.cfg.high_wall_max_init_level, self.max_level)
             self.bank[:, self.wall, 0].random_(0, wall_max + 1)
-            self.bank[:, terrain_map.family_names.index("flat"), 0] = 0
+            self.bank[:, self.flat, 0] = 0
             self._select(torch.arange(num_envs, device=device), self.family_ids.clone())
         elif not terrain_map.plane:
             self.levels.random_(0, terrain_map.rows)
@@ -130,7 +135,28 @@ class TerrainCurriculum:
         ids = torch.arange(self.family_ids.numel(), device=self.device)
         self._select(ids, families.long())
 
+    def _ensure_flat_count(self, ids, families):
+        """仅调配即将出生的行。实际占比同时受各类回合长度和异步重置影响。"""
+        if not self.min_flat_count:
+            return families
+        remaining = (self.family_ids == self.flat).sum() - (
+            self.family_ids[ids] == self.flat
+        ).sum()
+        deficit = self.min_flat_count - remaining - (families == self.flat).sum()
+        # 打乱候选顺序，避免初始地形按列排列时集中挤占某一类地形。
+        order = torch.randperm(ids.numel(), device=self.device)
+        proposed = families[order]
+        ordinary = (proposed != self.flat) & (proposed != self.wall)
+        wall = proposed == self.wall
+        replace = (ordinary & (ordinary.cumsum(0) <= deficit)) | (
+            wall & (wall.cumsum(0) <= deficit - ordinary.sum())
+        )
+        adjusted = families.clone()
+        adjusted[order] = torch.where(replace, self.flat, proposed)
+        return adjusted
+
     def _select(self, ids, families):
+        families = self._ensure_flat_count(ids, families)
         self.family_ids[ids] = families
         self.wall_override[ids] = -1
         levels, wins, losses = self.bank[ids, families].unbind(-1)
@@ -332,3 +358,5 @@ class TerrainCurriculum:
                 if key in state:
                     getattr(self, key).copy_(state[key].to(self.device)[rows])
             self._store(ids)
+            if self.min_flat_count:
+                self._select(ids, self.family_ids.clone())

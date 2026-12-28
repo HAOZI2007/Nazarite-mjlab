@@ -5,6 +5,7 @@
 """
 
 import json
+import math
 from copy import deepcopy
 from pathlib import Path
 
@@ -90,6 +91,11 @@ def load_inference_config(path: Path) -> XZ2SuperMimicCfg:
     cfg = XZ2SuperMimicCfg()
     # 旧快照仅在续训时采用新默认值，播放和评估复现当时的命令与评分。
     cfg.flat_walk_enabled = False
+    # 旧版按弧度平方计分，未使用时间方差。新快照会覆盖这些兼容值。
+    cfg.reward.flat_pitch_scale_deg = math.degrees(1.0)
+    cfg.reward.scales.stand_action_variance = 0.0
+    cfg.reward.scales.stand_load_variance = 0.0
+    cfg.terrain.flat_min_fraction = 0.0
     apply_settings(cfg, settings, replace_mappings=True)
     if "velocity_limit" not in settings.get("control", {}):
         cfg.control.velocity_limit = None

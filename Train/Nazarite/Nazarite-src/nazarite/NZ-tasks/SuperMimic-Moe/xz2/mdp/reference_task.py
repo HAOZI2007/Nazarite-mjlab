@@ -12,7 +12,7 @@ from ...common.supermimic.interfaces import AlgorithmSpec, TaskState
 from .commands import advance_commands, heading_command, sample_commands
 from .gait_rewards import gait_phase
 from .reference_kinematics import XZ2Kinematics
-from .reference_rewards import reference_reward_terms
+from .reference_rewards import advance_standing_statistics, reference_reward_terms
 from .reference_rotations import mat_to_quat, mv3, quat_to_mat
 from .reference_state import (
     ANGULAR_BODY,
@@ -91,6 +91,7 @@ class XZ2ReferenceTaskModel:
         if not 0 < cfg.reward.stuck_temperature < float("inf"):
             raise ValueError("stuck_temperature must be finite and positive")
         cfg.validate_flat_walk()
+        self.stand_decay = math.exp(-self.dt / cfg.reward.stand_variance_tau_s)
         self.kinematics = XZ2Kinematics(device=str(self.device))
         self.observation_term_dims = type(self).observation_term_dims + (
             (2,) if cfg.experiment.actor_phase else ()
@@ -151,7 +152,7 @@ class XZ2ReferenceTaskModel:
             CONTEXT_DIM,
             MEMORY_DIM,
             3,
-            "xz2_reference_velocity_v9_limited_residual_fk",
+            "xz2_reference_velocity_v10_standing_statistics",
             history_length=cfg.env.num_obs_history,
             standing_phase_threshold=(
                 cfg.reward.gait.command_threshold if cfg.experiment.actor_phase else None
@@ -539,6 +540,7 @@ class XZ2ReferenceTaskModel:
                 contact_time,
                 state.memory[:, COMMAND_OVERRIDE, None],
                 state.memory[:, PREVIOUS_ACTION],
+                advance_standing_statistics(self, state, action, next_physical),
             ),
             -1,
         )

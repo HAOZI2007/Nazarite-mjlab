@@ -152,7 +152,7 @@ def test_all_reward_terms_and_contact_threshold():
     failure = torch.zeros(2)
     terms = task.reward_terms(state, action, final, failure)
     scales = task.cfg.to_dict()["reward"]["scales"]
-    assert set(terms) == set(scales) and len(terms) == 27
+    assert set(terms) == set(scales) and len(terms) == 29
     assert scales["track_angular_velocity"] == 2 and scales["leg_collision"] == -1
     torch.testing.assert_close(terms["leg_collision"], torch.tensor([0.0, 1.0]))
     torch.testing.assert_close(terms["foot_gait"], torch.tensor([0.0, 1.0]))
@@ -266,9 +266,7 @@ def test_flat_pitch_deadband_load_gradients_and_unchanged_slip():
     terms = _terms(task, state, final)
     assert task.cfg.reward.scales.foot_slip == -0.1
     torch.testing.assert_close(terms["foot_slip"], torch.tensor([0.0, 2.0]))
-    torch.testing.assert_close(
-        terms["flat_pitch"], torch.full((2,), math.radians(4) ** 2)
-    )
+    torch.testing.assert_close(terms["flat_pitch"], torch.full((2,), (4 / 12) ** 2))
     cost = (
         terms["flat_pitch"] + terms["stand_load_balance"] + terms["stand_foot_support"]
     )
@@ -436,3 +434,116 @@ def test_real_actuator_delay_partial_reset_and_substep_speed_cap():
         torch.testing.assert_close(q[:, 7:], initial[:, 7:] + dt * speeds)
     finally:
         env.close()
+
+
+def test_standing_variance_history_gradient_and_restart():
+    task, state = make_task_and_state()
+    state.context[:, spec.CONTEXT_FLAT_TERRAIN] = 1
+    state.command.zero_()
+    state.memory[:, spec.COMMAND_OVERRIDE] = 1
+    initial = state.physical.clone()
+    initial[:, physical.FOOT_CONTACT_FORCE].view(2, 4, 3)[:, :, 2] = 40
+    first = torch.ones(2, 12, requires_grad=True)
+    s1 = task.advance(state, first, initial)
+    assert not s1.memory[:, spec.STAND_ACTION_VARIANCE : spec.STAND_ACTIVE].any()
+    second = torch.zeros_like(first, requires_grad=True)
+    changed = initial.clone()
+    changed[:, physical.FOOT_CONTACT_FORCE].view(2, 4, 3)[:, :, 2] = 60
+    changed.requires_grad_()
+    s2 = task.advance(s1, second, changed)
+    terms = task.reward_terms(s1, second, s2, torch.zeros(2))
+    decay = math.exp(-task.dt / task.cfg.reward.stand_variance_tau_s)
+    expected = torch.full((2,), decay * (1 - decay))
+    torch.testing.assert_close(terms["stand_action_variance"], expected)
+    torch.testing.assert_close(terms["stand_load_variance"], 0.25 * expected)
+    assert not terms["stand_load_balance"].any()  # All feet oscillate together.
+    cost = terms["stand_action_variance"] + terms["stand_load_variance"]
+    grads = torch.autograd.grad(cost.sum(), (first, second, changed))
+    assert all(torch.isfinite(g).all() and g.abs().sum() > 0 for g in grads)
+    assert (grads[0] > 0).all() and (grads[1] < 0).all()
+
+    stand = s2.detached_clone()
+    stand.context[0, spec.CONTEXT_FLAT_TERRAIN] = 0
+    stand.command[1, 0] = 0.13
+    walking = task.advance(stand, first, initial)
+    assert not walking.memory[:, spec.STAND_ACTION_VARIANCE :].any()
+    walking = walking.detached_clone()
+    walking.command.zero_()
+    walking.context[:, spec.CONTEXT_FLAT_TERRAIN] = 1
+    restart = task.advance(walking, second, changed)
+    assert not restart.memory[:, spec.STAND_ACTION_VARIANCE : spec.STAND_ACTIVE].any()
+    constant = task.advance(restart, second, changed)
+    assert not constant.memory[:, spec.STAND_ACTION_VARIANCE : spec.STAND_ACTIVE].any()
+
+
+def test_previous_flat_snapshot_uses_new_training_and_original_play_scales(tmp_path):
+    loading = import_module(f"{ROOT}.config.loading")
+    settings = config.XZ2SuperMimicCfg("rough").to_dict()
+    for key in ("stand_action_variance", "stand_load_variance"):
+        settings["reward"]["scales"].pop(key)
+    settings["reward"].pop("flat_pitch_scale_deg")
+    settings["terrain"].pop("flat_min_fraction")
+    path = tmp_path / "task_config.json"
+    path.write_text(json.dumps({"config": settings}))
+    old = loading.load_inference_config(path)
+    assert math.radians(old.reward.flat_pitch_scale_deg) == pytest.approx(1)
+    assert old.reward.scales.stand_action_variance == 0
+    assert old.reward.scales.stand_load_variance == 0
+    args = training.SuperMimicTrainConfig(
+        resume=tmp_path / "model.pt", continue_run=True
+    )
+    new, _, _ = training._resolve_task_config("Nazarite-XZ2-SuperMimic-Rough", args)
+    assert new.reward.flat_pitch_scale_deg == 12
+    assert new.reward.scales.stand_action_variance == -3
+    assert new.reward.scales.stand_load_variance == -1
+    assert new.terrain.flat_min_fraction == 0.15
+    assert new.reward.scales.foot_slip == old.reward.scales.foot_slip == -0.1
+
+
+def test_cosine_continuity_on_extension_and_second_resume():
+    from types import SimpleNamespace
+
+    learner_cls = import_module(
+        "nazarite.NZ-tasks.SuperMimic-Moe.common.supermimic.learner"
+    ).Learner
+    runner_cls = import_module(f"{ROOT}.rl.runner").XZ2SuperMimicRunner
+    cfg = config.XZ2SuperMimicCfg("rough")
+    cfg.start_wall_finetune(50_000)
+    algo = training.algorithm_config(cfg)
+    learner = learner_cls.__new__(learner_cls)
+    learner.config = algo
+    learner.lr_anchor = None
+    for name in ("actor", "model", "critic"):
+        setattr(learner, name + "_optimizer", SimpleNamespace(param_groups=[{}]))
+    learner.actor_frozen_until = learner.policy_start = 0
+    rate = learner.base_rate(63_000)
+    checkpoint = {
+        "config": vars(algo).copy(),
+        "learner": {"critic": {"param_groups": [{"lr": rate}]}},
+    }
+    algo.lr_decay_iterations = 40_000
+    runner = SimpleNamespace(config=algo, iteration=63_000, learner=learner)
+    runner_cls._restore_schedule(runner, checkpoint)
+    learner.schedule(63_001)
+    assert learner.actor_optimizer.param_groups[0]["lr"] == pytest.approx(
+        1.38281714e-4, rel=1e-6
+    )
+    for optimizer in (learner.critic_optimizer, learner.model_optimizer):
+        assert optimizer.param_groups[0]["lr"] == pytest.approx(rate)
+    assert learner.base_rate(90_000) == pytest.approx(1e-5)
+    assert rate > learner.base_rate(75_000) > learner.base_rate(90_000)
+    checkpoint["config"] = vars(algo).copy()
+    checkpoint["xz2_task"] = {
+        "schedule": {
+            "anchor": learner.lr_anchor,
+            "multiplier": 0.5,
+            "ramp_start": 70_000,
+        }
+    }
+    runner.iteration = 75_000
+    later = learner.base_rate(82_000)
+    learner.lr_anchor = None
+    runner_cls._restore_schedule(runner, checkpoint)
+    learner.schedule(82_000)
+    assert learner.actor_optimizer.param_groups[0]["lr"] == pytest.approx(2 * later)
+    assert learner.ramp_start == 70_000

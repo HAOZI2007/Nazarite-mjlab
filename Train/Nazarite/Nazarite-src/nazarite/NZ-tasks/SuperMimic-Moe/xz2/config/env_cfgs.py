@@ -16,6 +16,8 @@ def resolve_xz2_supermimic_cfg(
     resolved = deepcopy(cfg) if cfg is not None else XZ2SuperMimicCfg()
     if terrain_mode is not None:
         resolved.terrain.mode = terrain_mode
+    if not resolved.flat_walk_enabled:
+        resolved.terrain.flat_min_fraction = 0.0
     if play:
         resolved.noise.add_noise = False
         resolved.terrain.curriculum = False

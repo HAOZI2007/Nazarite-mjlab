@@ -25,6 +25,8 @@ def terrain():
 def course(terrain, *names):
     # Scenario tests specify level zero, independently of the training defaults.
     terrain.cfg.high_wall_max_init_level = 0
+    # These scenarios explicitly choose the family of every row.
+    terrain.cfg.flat_min_fraction = 0.0
     count = len(names)
     c = curriculums.TerrainCurriculum(terrain, count, max_init_level=0)
     ids = torch.arange(count)
@@ -329,6 +331,7 @@ def test_cross_level_wall_trials_leave_streaks_intact(terrain):
 
 def test_wall_finetune_levels_and_origins(terrain, monkeypatch):
     terrain.cfg.high_wall_finetune = True
+    terrain.cfg.flat_min_fraction = 0.0  # This test prescribes 600 wall draws.
     n = 600
     c = curriculums.TerrainCurriculum(terrain, n)
     ids = torch.arange(n)
@@ -379,3 +382,30 @@ def test_wall_timeout_needs_both_hind_feet_and_continuous_clearance(terrain):
     assert advance().tolist() == [False, True, False, False]
     c.reset(torch.tensor([1]), torch.zeros(1, 2))
     assert advance().tolist() == [True, False, False, False]
+
+
+def test_flat_minimum_on_spawn_partial_reset_and_resize(terrain, monkeypatch):
+    c = curriculums.TerrainCurriculum(terrain, 1024)
+    assert (c.family_ids == c.flat).sum() >= 154
+    grid = terrain.family_names.index("random_grid")
+    families = torch.full((1024,), grid)
+    families[:140] = c.wall
+    c.set_initial_families(families)
+    assert (c.family_ids == c.flat).sum() == 154
+    assert (c.family_ids == c.wall).sum() == 140
+    c.episode_counts.fill_(100)
+    ids = torch.where(c.family_ids == c.flat)[0][:10]
+    before = c.family_ids.clone()
+    monkeypatch.setattr(
+        torch, "multinomial", lambda *args, **kwargs: torch.full_like(ids, grid)
+    )
+    c.resample(ids)
+    assert torch.equal(c.family_ids, before)
+    state = c.state_dict()
+    state["family_ids"].fill_(grid)
+    restored = curriculums.TerrainCurriculum(terrain, 64)
+    restored.load_state_dict(state)
+    assert (restored.family_ids == c.flat).sum() == 10
+    assert not restored.levels[restored.family_ids == c.flat].any()
+    assert torch.equal(restored.bank, c.bank[:64])
+    assert torch.equal(restored.episode_counts, c.episode_counts)

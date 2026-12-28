@@ -59,6 +59,12 @@ class XZ2SuperMimicCfg(BaseConfig):
             raise ValueError("Invalid stand_load_speed_range or stand_load_yaw_radius")
         if not 0 <= reward.flat_pitch_tolerance_deg < 90:
             raise ValueError("flat_pitch_tolerance_deg must be in [0, 90)")
+        if not (
+            0 < reward.flat_pitch_scale_deg < math.inf
+            and 0 < reward.stand_variance_tau_s < math.inf
+            and 0 < reward.stand_load_scale_n < math.inf
+        ):
+            raise ValueError("Invalid flat pitch or standing variance scales")
         for joint in ("hip", "thigh", "shank"):
             if not 0 < reward.posture.std_flat_walking[joint] < math.inf:
                 raise ValueError("std_flat_walking must be finite and positive")
@@ -291,6 +297,7 @@ class XZ2SuperMimicCfg(BaseConfig):
         stairs_step_width_range = (0.35, 0.25)
         outer_flat_width_m = 20.0
         max_init_level = 1
+        flat_min_fraction = 0.15  # Rough 训练中平地环境实际占比下限。
         high_wall_base_probability = 0.15
         high_wall_min_probability = 0.12  # 自适应归一化后的重采样概率下限。
         high_wall_max_init_level = 3
@@ -375,6 +382,9 @@ class XZ2SuperMimicCfg(BaseConfig):
         stuck_temperature = 0.05  # sigmoid 过渡宽度，m/s。
         flat_stuck_speed_ratio = 0.4  # 阈值上限仍为 stuck_speed_threshold。
         flat_pitch_tolerance_deg = 2.0
+        flat_pitch_scale_deg = 12.0  # 角度超出死区 4° 时，奖励率约 -0.222。
+        stand_variance_tau_s = 0.12
+        stand_load_scale_n = 40.0  # 单足垂向力的归一化尺度。
         stand_min_force_ratio = 0.10
         stand_load_speed_range = (0.10, 0.50)  # m/s，低端全开，高端关闭。
         stand_load_yaw_radius = 0.25  # m，将转速换算为机身边缘线速度。
@@ -420,6 +430,8 @@ class XZ2SuperMimicCfg(BaseConfig):
             flat_pitch = -2.0
             stand_load_balance = -0.5
             stand_foot_support = -0.3
+            stand_action_variance = -3.0
+            stand_load_variance = -1.0
             lin_vel_z = -2.0
             body_orientation_l2 = -0.2
             smoothness = -0.01

@@ -25,9 +25,11 @@ The world model consumes 239 features and predicts 80 values. It retains foot
 friction, base COM offsets and encoder biases. Randomized masses, PD gains
 and torque limits remain in the simulator. The model no longer receives those
 49 parameters or predicts self-collision force. Physical collisions still
-apply. The packed transition has 129 physical, 42 memory, 3 command and 28
-context values. Loading an older 47-D checkpoint for training rebuilds the
-world model and starts a new warmup. Old 47-D policies retain their original
+apply. The packed transition has 129 physical, 61 memory, 3 command and 28
+context values. The extra 19 memory values track standing statistics only.
+The actor, critic and world model keep their original input widths. Training
+rebuilds the replay buffer when resuming. A world model with incompatible
+parameter shapes still starts a new warmup. Old 47-D policies retain their original
 phase handling and speed behavior for playback.
 
 ## Flat-ground commands and rewards
@@ -42,9 +44,11 @@ When the absolute longitudinal command exceeds 0.1 m/s, the stuck penalty
 uses signed body speed along the requested direction. On flat ground the
 threshold is `min(0.1, 0.4 * abs(command_x))` and the sigmoid width scales
 with the threshold. Elsewhere these values stay at 0.1 and 0.05 m/s.
-Real and imagined transitions use the same 27 logged reward terms.
+Real and imagined transitions use the same 29 logged reward terms.
 
-- Flat pitch beyond ±2° costs twice the squared excess in radians.
+- Flat pitch keeps a ±2° deadband. The reward rate is
+  `-2 * (max(abs(pitch_deg) - 2, 0) / 12)^2`. A 6° tilt costs 0.222 per
+  second in either direction. The scale is `reward.flat_pitch_scale_deg`.
 - During flat walking, `flat_pose` replaces `pose` with weight 0.8 and
   hip/thigh/shank standard deviations of 0.15/0.30/0.40 rad. The existing
   velocity tracking gate applies to both terms.
@@ -53,12 +57,24 @@ Real and imagined transitions use the same 27 logged reward terms.
   (`stand_foot_support`, −0.3). A smooth braking gate fades from full
   weight at 0.10 m/s to zero at 0.50 m/s using planar speed plus absolute
   yaw rate times 0.25 m. Foot slip retains its original weight of −0.1.
+- The same gate weights two exponentially weighted population variances
+  with a 0.12 s time constant. `stand_action_variance` averages variance
+  over 12 raw actions (weight −3). `stand_load_variance` averages variance
+  over four absolute vertical foot forces divided by 40 N (weight −1).
+  Tracking each force captures synchronized bouncing even at equal shares.
+  The first eligible step initializes the means without a penalty. A moving
+  command, non-flat terrain, a reset or starting speed at or above 0.5 m/s
+  clears the window. Real and imagined steps update the same statistics.
 
 In TensorBoard, compare `task/flat_low_speed_draws` with
 `task/flat_command_draws` over the same window to measure the sampling mix.
 `task/flat_low_speed_fraction` measures occupancy per control step.
 `task/flat_standing_min_load_share` averages the lightest foot's share
 across flat standing rows, returning zero when no such rows exist.
+`task/flat_env_fraction` measures the fraction of active environments on
+flat terrain. See `Reward_Rate/stand_action_variance`,
+`Reward_Rate/stand_load_variance` and `Reward_Rate/flat_pitch` for weighted
+rates averaged over all rows, including rows outside the gates.
 
 New training and training resumed from a pre-change snapshot enable these
 settings by default. Use `--flat-walk-enabled False` for the original
@@ -120,6 +136,15 @@ training limit remains 100,000. Use `--lr-decay-iterations` to change
 the cosine decay duration independently of
 `--max-iterations`. Changing `--num-envs` alone leaves the batches and
 schedule fixed. Resuming uses the saved task configuration by default.
+
+On `--continue-run True`, changing the decay duration keeps the original
+end calculation (cycle start plus duration). The remaining cosine starts
+at the checkpoint's executed base rate and ends at the configured floor,
+capped at the resumed rate. An unchanged duration continues the curve,
+including any saved anchor, rollback factor and ramp. For example, extending
+a cycle that began at 50,000 to 40,000 iterations at checkpoint 63,000
+decays over the remaining 27,000 iterations through 90,000. Starting a
+new cycle explicitly with `--wall-finetune True` resets the schedule.
 
 The command-line options are declared in `config/train_cfg.py`. CLI values
 override the defaults for runtime settings such as `--num-envs`,
@@ -191,9 +216,12 @@ and `TerrainLevel` for the completed family. The logged level is the actual
 row attempted before promotion.
 
 Walls have a 15% base probability and at least 12% of the normalized
-adaptive reset probability. The other seven families retain their relative
-base weights. These probabilities apply to draws at reset. The fraction of
-active environments varies with episode duration. After initial spawning,
+adaptive draw probability. With flat walking enabled, Rough training
+reserves at least `ceil(terrain.flat_min_fraction * num_envs)` active flat
+rows (default 15%, or 154 of 1,024). This also applies at startup and
+checkpoint restore. After adaptive draws, only rows about to reset can
+be reassigned to meet the floor. Non-wall draws are reassigned first.
+Set the fraction to zero to disable the floor. After initial spawning,
 20% of eligible wall draws try one or two levels above the regular row.
 Such trials contribute to the success average without changing the regular
 row or streaks.

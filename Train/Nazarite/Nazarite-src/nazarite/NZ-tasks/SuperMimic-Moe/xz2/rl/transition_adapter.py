@@ -324,6 +324,7 @@ class XZ2TransitionAdapter:
 
         slow = slow_forward(before)
         metrics.update(
+            flat_env_fraction=flat.float().mean(),
             flat_command_draws=initial.float().sum() + resampled.float().sum(),
             flat_low_speed_draws=(initial & slow).float().sum()
             + (resampled & slow_forward(final)).float().sum(),

@@ -71,6 +71,7 @@ class Learner:
         self.critic_updates = 0
         self.nonfinite_steps = 0
         self.lr_multiplier = 1.0
+        self.lr_anchor = None
         self.ramp_start = 0
         self.actor_frozen_until = 0
         self.policy_start = config.warmup_iterations
@@ -128,13 +129,23 @@ class Learner:
         self.actor_optimizer = self._make_optimizer("actor")
         self.critic_optimizer = self._make_optimizer("critic")
 
+    def base_rate(self, iteration: int):
+        """以原排期终点为准。改动衰减长度时从续训锚点平滑衰减。"""
+        cfg = self.config
+        start = cfg.lr_decay_start_iteration
+        end = start + cfg.lr_decay_iterations
+        peak = cfg.learning_rate
+        floor = peak * cfg.lr_final_frac
+        if self.lr_anchor is not None:
+            start, peak = self.lr_anchor
+            floor = min(floor, peak)
+        progress = min(1.0, max(0, iteration - start) / max(1, end - start))
+        return floor + (peak - floor) * 0.5 * (1 + math.cos(math.pi * progress))
+
     def schedule(self, iteration: int):
         """策略斜率从冻结结束、预热结束和回滚点三者最晚处起算。"""
         cfg = self.config
-        elapsed = max(0, iteration - cfg.lr_decay_start_iteration)
-        progress = min(1.0, elapsed / cfg.lr_decay_iterations)
-        rate = cfg.learning_rate * (cfg.lr_final_frac + (1 - cfg.lr_final_frac) * .5 * (1 + math.cos(math.pi * progress)))
-        rate *= self.lr_multiplier
+        rate = self.base_rate(iteration) * self.lr_multiplier
         start = max(self.ramp_start, self.actor_frozen_until, self.policy_start)
         ramp = min(1.0, max(0.0, iteration - start) / max(1, cfg.actor_ramp_iterations))
         for group in self.actor_optimizer.param_groups:
