@@ -27,8 +27,11 @@ class ImaginedData:
 class Imagination:
     def __init__(self, task, actor, model, critic, config):
         self.task, self.actor, self.model, self.critic, self.config = task, actor, model, critic, config
+        # Triton 3.6 编译 XZ2 奖励的持久归约时会生成非法 SSA。仅对单步用普通归约，
+        # 保留整图编译、跨步梯度和 CUDA Graph 捕获。
         self.step = (compile_kernel(self._step, config.compile_backend,
-                                    fallback_random=False, emulate_precision_casts=False)
+                                    fallback_random=False, emulate_precision_casts=False,
+                                    persistent_reductions=False)
                      if config.compile_imagination else self._step)
         self.endpoint = (compile_kernel(self._endpoint, config.compile_backend,
                                         fallback_random=False, emulate_precision_casts=False)

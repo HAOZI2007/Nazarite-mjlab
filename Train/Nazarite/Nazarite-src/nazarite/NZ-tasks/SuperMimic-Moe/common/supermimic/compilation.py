@@ -4,12 +4,21 @@
 import torch
 
 
-def compile_kernel(function, backend: str, *, fallback_random=True, emulate_precision_casts=True):
+def compile_kernel(
+    function, backend: str, *, fallback_random=True, emulate_precision_casts=True,
+    persistent_reductions: bool | None = None,
+):
     """编译固定形状的完整函数，保持显式舍入及原生随机数消费。"""
     if backend not in ("inductor", "eager"):
         raise ValueError(f"Unsupported full-loss compile backend: {backend}")
     arguments = {"backend": backend, "fullgraph": True, "dynamic": False}
     if backend == "inductor":
-        arguments["options"] = {"emulate_precision_casts": emulate_precision_casts, "fallback_random": fallback_random,
-                                "triton.cudagraphs": False}
+        options = {
+            "emulate_precision_casts": emulate_precision_casts,
+            "fallback_random": fallback_random,
+            "triton.cudagraphs": False,
+        }
+        if persistent_reductions is not None:
+            options["triton.persistent_reductions"] = persistent_reductions
+        arguments["options"] = options
     return torch.compile(function, **arguments)
