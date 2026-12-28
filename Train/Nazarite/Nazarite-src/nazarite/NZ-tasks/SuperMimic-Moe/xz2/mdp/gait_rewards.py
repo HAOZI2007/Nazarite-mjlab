@@ -3,6 +3,7 @@
 
 import torch
 
+from .reference_state import JOINT_OFFSET
 from .state_spec import AIR_TIME, CONTACT, CONTACT_TIME, ELAPSED_TIME
 
 
@@ -32,12 +33,16 @@ def gait_reward_terms(task, state, next_state):
     return {"foot_gait": matches.mean(-1) * active, "feet_air_time": durations.mean(-1) * active}
 
 
-def posture_reward(task, state, next_state):
-    """严格采用go2_ppo的逐关节标准差与速度分段。"""
+def posture_reward(task, next_state, magnitude, flat):
+    """沿用原速度分段，只对超过站立阈值的平地行走收紧姿态。"""
     cfg = task.cfg.reward.posture
-    magnitude = state.command[:, :2].norm(dim=-1) + state.command[:, 2].abs()
     standing = magnitude < cfg.walking_threshold
     walking = (magnitude >= cfg.walking_threshold) & (magnitude < cfg.running_threshold)
-    std = (task.posture_std[0] * standing[:, None] + task.posture_std[1] * walking[:, None]
-           + task.posture_std[2] * (magnitude >= cfg.running_threshold)[:, None])
-    return torch.exp(-(next_state.physical[:, 10:22].square() / std.square()).mean(-1))
+    flat_walking = (
+        flat & walking & (magnitude > task.cfg.reward.stand_still_command_threshold)
+    )
+    std = torch.where(walking[:, None], task.posture_std[1], task.posture_std[2])
+    std = torch.where(standing[:, None], task.posture_std[0], std)
+    std = torch.where(flat_walking[:, None], task.posture_std[3], std)
+    offset = next_state.physical[:, JOINT_OFFSET]
+    return torch.exp(-(offset.square() / std.square()).mean(-1)), flat_walking

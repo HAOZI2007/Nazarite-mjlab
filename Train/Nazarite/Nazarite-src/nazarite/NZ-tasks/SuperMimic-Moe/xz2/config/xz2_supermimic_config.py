@@ -1,9 +1,9 @@
 # Copyright (c) 2026-2027 zh
-"""内容：声明指定XZ2参考模型、混合专家策略、HIM命令及二十三项奖励。"""
+"""内容：声明 XZ2 参考模型、混合专家策略、速度命令及地形相关奖励。"""
 
 import math
 from dataclasses import dataclass
-from typing import Literal
+from typing import ClassVar, Literal
 
 from ...common.supermimic.base_config import BaseConfig
 from ...common.supermimic.config import SuperMimicConfig
@@ -13,6 +13,7 @@ class XZ2SuperMimicCfg(BaseConfig):
     """XZ2 训练配方，按 1024 个环境对齐 Go2 的采样比例和衰减数据量。"""
 
     algorithm = "moe_history"
+    flat_walk_enabled = True  # 仅作用于 Flat 和 Rough 中的平地地块。
 
     def __init__(self, terrain_mode="flat"):
         super().__init__()
@@ -21,6 +22,46 @@ class XZ2SuperMimicCfg(BaseConfig):
             # 1024 × 2.5 × 60,000 = 1.536 亿条真实转移，不含预填。
             self.algo.lr_decay_iterations = 60_000
             self.algo.lr_final_frac = 0.10
+
+    def validate_flat_walk(self):
+        """在编译内核前校验采样分布、速度范围和奖励分母。"""
+        cmd, reward = self.commands, self.reward
+        probabilities = (
+            cmd.rel_standing_envs,
+            cmd.rel_low_speed_envs,
+            cmd.rel_flat_forward_envs,
+        )
+        if self.flat_walk_enabled:
+            if not all(0 <= p <= 1 for p in probabilities) or sum(probabilities) > 1:
+                raise ValueError(
+                    "Flat command probabilities must be nonnegative and sum to at most 1"
+                )
+            low, high = cmd.low_speed_range
+            normal, maximum = cmd.flat_forward_speed_range
+            minimum = max(
+                reward.stand_still_command_threshold, reward.gait.command_threshold
+            )
+            if not minimum < low <= high <= normal <= maximum < math.inf:
+                raise ValueError("Invalid low_speed_range or flat_forward_speed_range")
+        if not (
+            0 < reward.flat_stuck_speed_ratio < math.inf
+            and 0 < reward.stuck_speed_threshold < math.inf
+            and 0 <= reward.stuck_command_threshold < math.inf
+        ):
+            raise ValueError("Invalid stuck speed ratio or thresholds")
+        if not 0 < reward.stand_min_force_ratio <= 0.25:
+            raise ValueError("stand_min_force_ratio must be in (0, 0.25]")
+        slow, fast = reward.stand_load_speed_range
+        if (
+            not 0 <= slow < fast < math.inf
+            or not 0 <= reward.stand_load_yaw_radius < math.inf
+        ):
+            raise ValueError("Invalid stand_load_speed_range or stand_load_yaw_radius")
+        if not 0 <= reward.flat_pitch_tolerance_deg < 90:
+            raise ValueError("flat_pitch_tolerance_deg must be in [0, 90)")
+        for joint in ("hip", "thigh", "shank"):
+            if not 0 < reward.posture.std_flat_walking[joint] < math.inf:
+                raise ValueError("std_flat_walking must be finite and positive")
 
     def start_wall_finetune(self, iteration: int):
         """在指定轮次重新开始一次高墙专项余弦衰减，后续续训读取配置快照。"""
@@ -307,11 +348,15 @@ class XZ2SuperMimicCfg(BaseConfig):
         heading_control_stiffness = 0.5
         rel_heading_envs = 1.0
         rel_standing_envs = 0.15
-        # HIM uses a 10% forward-only sample on broad terrain. Narrow obstacle
-        # tiles are marked in context and always receive a forward command.
+        # 非平地普通直行采样保留原配置，定向越障始终使用前进命令。
         rel_forward_envs = 0.10
         forward_only_speed_range = (0.3, 1.0)  # 定向越障回合
         ordinary_forward_min_speed = 0.5
+        # 平地按站立、慢速直行、普通直行、全向四类互斥采样。
+        rel_low_speed_envs = 0.25
+        low_speed_range = (0.11, 0.30)
+        rel_flat_forward_envs = 0.25
+        flat_forward_speed_range = (0.30, 1.00)
         uphill_forward_fraction = 0.7  # 倒金字塔从底部出发，每回合抽样一次
 
     class reward:
@@ -328,6 +373,11 @@ class XZ2SuperMimicCfg(BaseConfig):
         stuck_command_threshold = 0.1  # 仅对前进或后退命令启用，m/s。
         stuck_speed_threshold = 0.1  # 沿命令方向的机身速度，m/s。
         stuck_temperature = 0.05  # sigmoid 过渡宽度，m/s。
+        flat_stuck_speed_ratio = 0.4  # 阈值上限仍为 stuck_speed_threshold。
+        flat_pitch_tolerance_deg = 2.0
+        stand_min_force_ratio = 0.10
+        stand_load_speed_range = (0.10, 0.50)  # m/s，低端全开，高端关闭。
+        stand_load_yaw_radius = 0.25  # m，将转速换算为机身边缘线速度。
         stumble_ratio = 5.0  # 水平接触力超过竖直接触力绝对值的该倍数时判为绊脚。
         leg_collision_force_threshold = 1.0  # 任一腿部几何体对地接触力模严格超过该值时惩罚，N。
         hip_pos_command_threshold = 0.1  # 侧移及转向命令绝对值均不超过阈值时约束髋角。
@@ -348,6 +398,11 @@ class XZ2SuperMimicCfg(BaseConfig):
             running_threshold = 1.5
             std_standing = {"hip": 0.05, "thigh": 0.1, "shank": 0.15}
             std_walking = {"hip": 0.15, "thigh": 0.35, "shank": 0.5}
+            std_flat_walking: ClassVar[dict[str, float]] = {
+                "hip": 0.15,
+                "thigh": 0.30,
+                "shank": 0.40,
+            }
             std_running = {"hip": 0.15, "thigh": 0.35, "shank": 0.5}
 
         class scales:
@@ -361,6 +416,10 @@ class XZ2SuperMimicCfg(BaseConfig):
             foot_gait = 0.5
             feet_air_time = 0.2
             pose = 0.5
+            flat_pose = 0.8  # 平地行走时替代 pose，二者不叠加。
+            flat_pitch = -2.0
+            stand_load_balance = -0.5
+            stand_foot_support = -0.3
             lin_vel_z = -2.0
             body_orientation_l2 = -0.2
             smoothness = -0.01

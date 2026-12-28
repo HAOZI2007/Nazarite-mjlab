@@ -20,10 +20,11 @@ from ..config.env_cfgs import (
     xz2_supermimic_rough_env_cfg,
 )
 from ..mdp.curriculums import CommandCurriculum, TerrainCurriculum
-from ..mdp.reference_state import ANGULAR_BODY, CONTEXT_COM
+from ..mdp.reference_state import ANGULAR_BODY, CONTEXT_COM, FOOT_CONTACT_FORCE
 from ..mdp.reference_task import XZ2ReferenceTaskModel
 from ..mdp.state_spec import (
     COMMAND_OVERRIDE,
+    COMMAND_TIMER,
     CONTEXT_DIM,
     CONTEXT_ENCODER_BIAS,
     CONTEXT_FLAT_TERRAIN,
@@ -32,6 +33,8 @@ from ..mdp.state_spec import (
     CONTEXT_ORIGIN,
     CONTEXT_RANGES,
     CONTEXT_ZERO_PROBABILITY,
+    ELAPSED_TIME,
+    FORWARD,
 )
 from ..mdp.terrains import PlaneSurface, TerrainMap, TerrainSurface
 from .mjlab_step import step_manual_reset
@@ -308,7 +311,24 @@ class XZ2TransitionAdapter:
         linear_error = velocity[:, :2] - before.command[:, :2]
         angular_error = velocity[:, 2] - before.command[:, 2]
         metrics = {f"reward/{name}": value.mean() for name, value in terms.items()}
+        # 初始命令记在首步，后续命令记在重采样步。固定播放指令不计入采样。
+        flat = before.context[:, CONTEXT_FLAT_TERRAIN].bool()
+        eligible = flat & ~before.memory[:, COMMAND_OVERRIDE].bool()
+        initial = eligible & (before.memory[:, ELAPSED_TIME] == 0)
+        resampled = eligible & (before.memory[:, COMMAND_TIMER] <= self.task.dt)
+        low, high = self.cfg.commands.low_speed_range
+
+        def slow_forward(state):
+            vx = state.command[:, 0]
+            return state.memory[:, FORWARD].bool() & (vx >= low) & (vx < high)
+
+        slow = slow_forward(before)
         metrics.update(
+            flat_command_draws=initial.float().sum() + resampled.float().sum(),
+            flat_low_speed_draws=(initial & slow).float().sum()
+            + (resampled & slow_forward(final)).float().sum(),
+            flat_low_speed_fraction=(eligible & slow).sum()
+            / eligible.sum().clamp_min(1),
             tracking_linear_mse=linear_error.square().sum(-1).mean(),
             tracking_angular_mse=angular_error.square().mean(),
             action_rms=actions.square().mean().sqrt(),
@@ -396,11 +416,18 @@ class XZ2TransitionAdapter:
         )
         tracking = self.task.tracking_velocity(final)
         standing_count = standing.sum().clamp_min(1)
-        foot_force_z = self.raw_env.scene["feet_ground_contact"].data.force[..., 2].abs()
+        # 使用重置前的终态，避免已结束的行读到下一回合传感器。
+        foot_force_z = (
+            final.physical[:, FOOT_CONTACT_FORCE].reshape(-1, 4, 3)[..., 2].abs()
+        )
         total_load = foot_force_z.sum(dim=-1).clamp_min(1.0e-6)
         left_load = foot_force_z[:, (0, 3)].sum(dim=-1) / total_load
         right_load = foot_force_z[:, (1, 2)].sum(dim=-1) / total_load
+        flat_standing = standing & before.context[:, CONTEXT_FLAT_TERRAIN].bool()
+        min_share = foot_force_z.amin(-1) / total_load
         self.last_metrics.update(
+            flat_standing_min_load_share=(min_share * flat_standing).sum()
+            / flat_standing.sum().clamp_min(1),
             standing_fraction=standing.float().mean(),
             standing_vx=(tracking[:, 0].abs() * standing).sum() / standing_count,
             standing_vy=(tracking[:, 1].abs() * standing).sum() / standing_count,

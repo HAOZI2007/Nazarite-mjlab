@@ -1,6 +1,7 @@
 """Regression checks for the XZ2 reference observations and rewards."""
 
 import json
+import math
 from importlib import import_module
 
 import pytest
@@ -11,6 +12,8 @@ mdp = import_module(f"{ROOT}.mdp.reference_task")
 config = import_module(f"{ROOT}.config.xz2_supermimic_config")
 deployment = import_module(f"{ROOT}.rl.deployment")
 training = import_module(f"{ROOT}.rl.training")
+spec = import_module(f"{ROOT}.mdp.state_spec")
+physical = import_module(f"{ROOT}.mdp.reference_state")
 
 
 @pytest.mark.parametrize("mode", ["Flat", "Rough"])
@@ -149,7 +152,7 @@ def test_all_reward_terms_and_contact_threshold():
     failure = torch.zeros(2)
     terms = task.reward_terms(state, action, final, failure)
     scales = task.cfg.to_dict()["reward"]["scales"]
-    assert set(terms) == set(scales) and len(terms) == 23
+    assert set(terms) == set(scales) and len(terms) == 27
     assert scales["track_angular_velocity"] == 2 and scales["leg_collision"] == -1
     torch.testing.assert_close(terms["leg_collision"], torch.tensor([0.0, 1.0]))
     torch.testing.assert_close(terms["foot_gait"], torch.tensor([0.0, 1.0]))
@@ -202,6 +205,129 @@ def test_stuck_uses_signed_body_speed_and_has_directional_gradients():
     torch.testing.assert_close(stuck(), torch.zeros(2))
 
 
+def _terms(task, state, final):
+    return task.reward_terms(state, torch.zeros(2, 12), final, torch.zeros(2))
+
+
+def test_flat_stuck_tracks_signed_low_speed_only_on_flat():
+    task, state = make_task_and_state()
+    state.context[0, spec.CONTEXT_FLAT_TERRAIN] = 1
+    final = state.detached_clone()
+    for speed in (0.13, -0.13, 0.6, 0.0, 0.1):
+        state.command[:, 0] = speed
+        final.physical[:, mdp.VELOCITY_HEADING.start] = speed
+        raw = _terms(task, state, final)["stuck"]
+        if abs(speed) <= 0.1:
+            assert not raw.any()
+        elif abs(speed) < 0.25:
+            torch.testing.assert_close(raw, torch.sigmoid(torch.tensor([-3.0, -0.6])))
+        else:
+            assert raw[0] == raw[1]
+
+
+def test_flat_load_balance_support_and_braking():
+    task, state = make_task_and_state()
+    state.command.zero_()
+    state.context[:, spec.CONTEXT_FLAT_TERRAIN] = 1
+    final = state.detached_clone()
+    force = final.physical[:, physical.FOOT_CONTACT_FORCE].view(2, 4, 3)
+    force[0, :, 2] = 40
+    force[1, :, 2] = torch.tensor([0, 80, 0, 80])
+    terms = _terms(task, state, final)
+    torch.testing.assert_close(terms["stand_load_balance"], torch.tensor([0.0, 1.0]))
+    torch.testing.assert_close(terms["stand_foot_support"], torch.tensor([0.0, 0.5]))
+    force.zero_()
+    for speed, expected in ((0, 1.0), (0.3, 0.5), (0.5, 0.0)):
+        final.physical[:, mdp.VELOCITY_HEADING.start] = speed
+        terms = _terms(task, state, final)
+        for key in ("stand_load_balance", "stand_foot_support"):
+            torch.testing.assert_close(terms[key], torch.full((2,), expected))
+    final.physical[:, mdp.VELOCITY_HEADING.start] = 0
+    state.context[0, spec.CONTEXT_FLAT_TERRAIN] = 0
+    state.command[1, 0] = 0.13
+    terms = _terms(task, state, final)
+    assert not terms["stand_load_balance"].any()
+    assert not terms["stand_foot_support"].any()
+
+
+def test_flat_pitch_deadband_load_gradients_and_unchanged_slip():
+    task, state = make_task_and_state()
+    state.context[:, spec.CONTEXT_FLAT_TERRAIN] = 1
+    state.command[1, 0] = 0.13
+    final = state.detached_clone()
+    pitch = torch.deg2rad(torch.tensor([-6.0, 6.0]))
+    final.physical[:, 1] = pitch.sin()
+    final.physical[:, 3] = -pitch.cos()
+    final.physical[:, physical.FOOT_VELOCITY_XY] = 0.5
+    final.physical[:, physical.CONTACT_FOUND] = 1
+    force = final.physical[:, physical.FOOT_CONTACT_FORCE].view(2, 4, 3)
+    force[0, :, 2] = torch.tensor([5, 75, 5, 75])
+    final.data.requires_grad_()
+    terms = _terms(task, state, final)
+    assert task.cfg.reward.scales.foot_slip == -0.1
+    torch.testing.assert_close(terms["foot_slip"], torch.tensor([0.0, 2.0]))
+    torch.testing.assert_close(
+        terms["flat_pitch"], torch.full((2,), math.radians(4) ** 2)
+    )
+    cost = (
+        terms["flat_pitch"] + terms["stand_load_balance"] + terms["stand_foot_support"]
+    )
+    grad = torch.autograd.grad(cost.sum(), final.data)[0]
+    assert torch.isfinite(grad).all() and grad[0, 1] < 0 < grad[1, 1]
+    z_grad = grad[:, physical.FOOT_CONTACT_FORCE].view(2, 4, 3)[0, :, 2]
+    assert z_grad[0] < 0 < z_grad[1]
+    final = final.detached_clone()
+    final.physical[0, 1] = 0.01
+    state.context[1, spec.CONTEXT_FLAT_TERRAIN] = 0
+    assert not _terms(task, state, final)["flat_pitch"].any()
+
+
+def test_flat_walking_posture_replaces_pose_and_keeps_tracking_gate():
+    task, state = make_task_and_state()
+    state.context[0, spec.CONTEXT_FLAT_TERRAIN] = 1
+    state.command[:, 0] = 0.6
+    final = state.detached_clone()
+    final.physical[:, mdp.JOINT_OFFSET] = torch.tensor([0.15, 0.3, 0.4] * 4)
+    assert not _terms(task, state, final)["flat_pose"].any()
+    final.physical[:, mdp.VELOCITY_HEADING.start] = 0.6
+    terms = _terms(task, state, final)
+    assert terms["pose"][0] == terms["flat_pose"][1] == 0
+    assert terms["flat_pose"][0].item() == pytest.approx(math.exp(-1))
+    assert terms["pose"][1].item() == pytest.approx(
+        math.exp(-(1 + (0.3 / 0.35) ** 2 + 0.8**2) / 3)
+    )
+    assert (
+        task.cfg.reward.scales.flat_pose == 0.8 and task.cfg.reward.scales.pose == 0.5
+    )
+    task.cfg.flat_walk_enabled = False
+    old = _terms(task, state, final)
+    assert not old["flat_pose"].any() and old["pose"][0] == old["pose"][1]
+
+
+def test_pre_flat_walk_snapshot_training_and_playback(tmp_path):
+    loading = import_module(f"{ROOT}.config.loading")
+    path = tmp_path / "task_config.json"
+    old = config.XZ2SuperMimicCfg("rough").to_dict()
+    old.pop("flat_walk_enabled")
+    for key in ("flat_pose", "flat_pitch", "stand_foot_support", "stand_load_balance"):
+        old["reward"]["scales"].pop(key)
+    old["reward"]["posture"].pop("std_flat_walking")
+    old["commands"].pop("rel_low_speed_envs")
+    path.write_text(json.dumps({"config": old}))
+    assert not loading.load_inference_config(path).flat_walk_enabled
+    for flag, expected in ((None, True), (False, False)):
+        args = training.SuperMimicTrainConfig(
+            resume=tmp_path / "model.pt", continue_run=True, flat_walk_enabled=flag
+        )
+        cfg, _, _ = training._resolve_task_config("Nazarite-XZ2-SuperMimic-Rough", args)
+        assert cfg.flat_walk_enabled is expected
+        assert cfg.commands.rel_low_speed_envs == 0.25
+        assert cfg.reward.scales.stand_load_balance == -0.5
+        assert cfg.reward.posture.std_flat_walking["shank"] == 0.4
+    path.write_text(json.dumps({"config": config.XZ2SuperMimicCfg().to_dict()}))
+    assert loading.load_inference_config(path).flat_walk_enabled
+
+
 def test_joint_speed_and_travel_in_imagination():
     task, _ = make_task_and_state()
     xyz = torch.zeros(2, 3)
@@ -236,6 +362,36 @@ def test_task_control_overrides_and_legacy_snapshot():
     assert [a.damping for a in actuators] == [1.9, 1.9, 1.8]
     assert all(a.delay_max_lag == 2 and a.delay_update_period == 4 for a in actuators)
     assert robot.velocity_limit == 15
+
+
+def test_flat_sampling_metrics_and_resampling_in_real_and_imagined_steps():
+    adapter = import_module(f"{ROOT}.rl.transition_adapter")
+    cfg = config.XZ2SuperMimicCfg()
+    cfg.env.num_envs = 3
+    cfg.domain_randomization.enabled = False
+    cfg.commands.rel_standing_envs = cfg.commands.rel_flat_forward_envs = 0.0
+    cfg.commands.rel_low_speed_envs = 1.0
+    cfg.commands.resampling_time = (0.04, 0.04)
+    env = adapter.XZ2TransitionAdapter(cfg, device="cpu")
+    try:
+        state = env.reset()
+        action = torch.zeros(3, 12)
+        for count in (3, 3, 0):
+            result = env.step(action)
+            assert env.last_metrics["flat_command_draws"] == count
+            assert env.last_metrics["flat_low_speed_draws"] == count
+            assert env.last_metrics["flat_low_speed_fraction"] == 1
+            final = result.final_state
+            imagined = env.task.advance(state, action, final.physical)
+            for sampled in (final, imagined):
+                assert (sampled.command[:, 0] >= 0.11).all()
+                assert (sampled.command[:, 0] < 0.30).all()
+                assert not sampled.command[:, 1:].any()
+            expected = env.task.reward(state, action, final, result.terminated.float())
+            torch.testing.assert_close(result.reward, expected)
+            state = result.next_state
+    finally:
+        env.close()
 
 
 def test_real_actuator_delay_partial_reset_and_substep_speed_cap():

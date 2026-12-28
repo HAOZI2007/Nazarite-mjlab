@@ -1,6 +1,8 @@
 # Copyright (c) 2026-2027 zh
 """内容：实现机体系平移、指定HIM及失败终止奖励；返回未乘控制周期的奖励率。"""
 
+import math
+
 import torch
 
 from .gait_rewards import gait_reward_terms, posture_reward
@@ -19,7 +21,43 @@ from .reference_state import (
     body_planar_velocity,
     body_vertical_velocity,
 )
-from .state_spec import CONTACT, CONTACT_TIME, PREVIOUS_ACTION, PREVIOUS_PREVIOUS_ACTION
+from .state_spec import (
+    CONTACT,
+    CONTACT_TIME,
+    CONTEXT_FLAT_TERRAIN,
+    PREVIOUS_ACTION,
+    PREVIOUS_PREVIOUS_ACTION,
+)
+
+
+def _stuck_penalty(cfg, cmd_x, progress, flat):
+    """只在慢速平地同比缩小卡死阈值和过渡宽度，保持静止时分母有效。"""
+    active = cmd_x.abs() > cfg.stuck_command_threshold
+    ratio = (
+        cfg.flat_stuck_speed_ratio * cmd_x.abs() / cfg.stuck_speed_threshold
+    ).clamp_max(1)
+    ratio = torch.where(flat & active, ratio, torch.ones_like(ratio))
+    threshold = cfg.stuck_speed_threshold * ratio
+    return (
+        torch.sigmoid((threshold - progress) / (cfg.stuck_temperature * ratio)) * active
+    )
+
+
+def _standing_load_terms(cfg, force, velocity, flat_standing):
+    """四脚按世界系垂向力分配承重。停车时随减速平滑加入约束。"""
+    load = force[..., 2].abs()
+    # 低于 1 N 的总力不能视作稳定支撑，全离地时两项均取 1。
+    share = load / load.sum(-1, keepdim=True).clamp_min(1.0)
+    balance = (4 * share - 1).square().mean(-1)
+    support = (1 - share / cfg.stand_min_force_ratio).clamp_min(0).square().mean(-1)
+    slow, fast = cfg.stand_load_speed_range
+    speed = (
+        velocity[:, :2].norm(dim=-1) + cfg.stand_load_yaw_radius * velocity[:, 2].abs()
+    )
+    # 门控不反传，避免想象策略通过加速来降低承重惩罚。
+    t = ((fast - speed.detach()) / (fast - slow)).clamp(0, 1)
+    gate = flat_standing * t.square() * (3 - 2 * t)
+    return balance * gate, support * gate
 
 
 def reference_reward_terms(task, state, action, next_state, failure):
@@ -32,13 +70,17 @@ def reference_reward_terms(task, state, action, next_state, failure):
     tilt_rate = physical[:, ANGULAR_BODY][:, :2].square().sum(-1)
     command_magnitude = state.command[:, :2].norm(dim=-1) + state.command[:, 2].abs()
     standing = command_magnitude <= cfg.stand_still_command_threshold
+    flat = state.context[:, CONTEXT_FLAT_TERRAIN].bool() & task.cfg.flat_walk_enabled
     foot_speed_squared = physical[:, FOOT_VELOCITY_XY].reshape(-1, 4, 2).square().sum(-1)
     # 起点命令定方向，终点速度保留对想象轨迹的梯度。纯侧移与原地转向不计。
     cmd_x = state.command[:, 0]
     progress = cmd_x.sign() * body_planar_velocity(physical)[:, 0]
-    stuck = torch.sigmoid((cfg.stuck_speed_threshold - progress) / cfg.stuck_temperature)
+    gravity = physical[:, GRAVITY]
+    pitch = torch.atan2(gravity[:, 0], gravity[:, 1:].norm(dim=-1).clamp_min(1e-6))
+    pitch_error = (pitch.abs() - math.radians(cfg.flat_pitch_tolerance_deg)).clamp_min(0)
     terms = {
-        "stuck": stuck * (cmd_x.abs() > cfg.stuck_command_threshold),
+        "stuck": _stuck_penalty(cfg, cmd_x, progress, flat),
+        "flat_pitch": pitch_error.square() * flat,
         "track_linear_velocity": torch.exp(-(velocity[:, :2] - state.command[:, :2]).square().sum(-1)
                                             / cfg.tracking_linear_variance),
         "track_angular_velocity": torch.exp(-(velocity[:, 2] - state.command[:, 2]).square()
@@ -58,6 +100,9 @@ def reference_reward_terms(task, state, action, next_state, failure):
         "joint_acc_l2": physical[:, JOINT_ACCELERATION].square().sum(-1),
     }
     force = physical[:, FOOT_CONTACT_FORCE].reshape(-1, 4, 3)
+    terms["stand_load_balance"], terms["stand_foot_support"] = _standing_load_terms(
+        cfg, force, velocity, flat & standing
+    )
     terms["stumble"] = (force[..., :2].norm(dim=-1) > cfg.stumble_ratio * force[..., 2].abs()).any(dim=1).float()
     terms["joint_torques_l2"] = physical[:, JOINT_TORQUE].square().sum(-1)
     terms["leg_collision"] = (physical[:, LEG_CONTACT_FORCE] > cfg.leg_collision_force_threshold).any(dim=-1).float()
@@ -72,7 +117,7 @@ def reference_reward_terms(task, state, action, next_state, failure):
     terms["soft_landing"] = (force.norm(dim=-1) * first_contact * contact).sum(-1) * (
         command_magnitude > cfg.soft_landing_command_threshold)
     terms.update(gait_reward_terms(task, state, next_state))
-    terms["pose"] = posture_reward(task, state, next_state)
+    pose, flat_walking = posture_reward(task, next_state, command_magnitude, flat)
     if cfg.pose_tracking_gate:
         linear_target = state.command[:, :2].square().sum(-1)
         angular_target = state.command[:, 2].square()
@@ -89,5 +134,7 @@ def reference_reward_terms(task, state, action, next_state, failure):
                                    terms["track_angular_velocity"])
         # 站立保留原姿态分，移动时由起点命令和终点速度共同决定姿态分。
         gate = torch.where(standing, torch.ones_like(linear_gate), linear_gate * angular_gate)
-        terms["pose"] = terms["pose"] * gate
+        pose = pose * gate
+    terms["pose"] = pose * ~flat_walking
+    terms["flat_pose"] = pose * flat_walking
     return terms

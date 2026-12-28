@@ -94,6 +94,41 @@ def test_spawn_mask_heading_and_manual_override(terrain, monkeypatch):
         assert torch.equal(cmd[1:], state.command[1:])
 
 
+def test_flat_command_distribution_and_unchanged_rough_draws():
+    cfg = config.XZ2SuperMimicCfg().commands
+    count = 40_000
+    context = torch.zeros(count, spec.CONTEXT_DIM)
+    context[:, spec.CONTEXT_RANGES] = torch.tensor(cfg.initial_ranges).flatten()
+    context[:, spec.CONTEXT_FLAT_TERRAIN] = 1
+    yaw = torch.zeros(count)
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(72)
+        cmd, timer, heading, standing, forward = commands.sample_commands(
+            cfg, context, yaw
+        )
+        cmd = commands.heading_command(cfg, cmd, yaw, heading, standing, forward)
+        slow = forward & (cmd[:, 0] < 0.30)
+        normal = forward & ~slow
+        other = ~(standing | forward)
+        assert not (standing & forward).any()
+        assert not cmd[standing].any() and not cmd[forward, 1:].any()
+        assert timer.min() >= 4 and timer.max() <= 12
+        assert cmd[slow, 0].min() >= 0.11 and cmd[normal, 0].max() <= 1
+        for mask, target in zip(
+            (standing, slow, normal, other), (0.15, 0.25, 0.25, 0.35), strict=True
+        ):
+            assert mask.float().mean().item() == pytest.approx(target, abs=0.01)
+        # Same seed must reproduce every legacy sample off flat ground.
+        context[:, spec.CONTEXT_FLAT_TERRAIN] = 0
+        context[::2, spec.CONTEXT_FORWARD_ONLY_TERRAIN] = 1
+        torch.manual_seed(72)
+        current = commands.sample_commands(cfg, context, yaw)
+        torch.manual_seed(72)
+        old = commands.sample_commands(cfg, context, yaw, flat_walk_enabled=False)
+        for a, b in zip(current, old, strict=True):
+            assert torch.equal(a, b)
+
+
 def test_wall_requires_far_side_and_rejects_detours(terrain):
     c = course(terrain, *(["high_wall"] * 5))
     t = c.traversal
@@ -119,7 +154,7 @@ def test_wall_requires_far_side_and_rejects_detours(terrain):
 
 
 class Scene(dict):
-    pass
+    env_origins: torch.Tensor
 
 
 def make_env(count):

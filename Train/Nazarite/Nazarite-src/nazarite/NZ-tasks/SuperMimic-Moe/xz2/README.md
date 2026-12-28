@@ -30,12 +30,40 @@ context values. Loading an older 47-D checkpoint for training rebuilds the
 world model and starts a new warmup. Old 47-D policies retain their original
 phase handling and speed behavior for playback.
 
-Both tasks use 23 reward terms. For longitudinal commands with absolute value
-above 0.1 m/s, the stuck penalty rate is
-\`-sigmoid((0.1 - sign(command_x) * body_vx) / 0.05)\`. Real and imagined steps
-use the same formula. Standing, pure side steps and turns in place are exempt.
-Standing commands are sampled with probability 0.15 on eligible episodes.
-Directed obstacle episodes remain forward-only.
+## Flat-ground commands and rewards
+
+Flat training and the `flat` family in Rough share the same command mixture.
+Each draw selects standing (15%), slow straight travel (25%, 0.11–0.30 m/s),
+normal straight travel (25%, 0.30–1.00 m/s) or omnidirectional travel (35%).
+Both straight branches suppress heading feedback. Other terrain families
+retain their previous distributions, including directed obstacle commands.
+
+When the absolute longitudinal command exceeds 0.1 m/s, the stuck penalty
+uses signed body speed along the requested direction. On flat ground the
+threshold is `min(0.1, 0.4 * abs(command_x))` and the sigmoid width scales
+with the threshold. Elsewhere these values stay at 0.1 and 0.05 m/s.
+Real and imagined transitions use the same 27 logged reward terms.
+
+- Flat pitch beyond ±2° costs twice the squared excess in radians.
+- During flat walking, `flat_pose` replaces `pose` with weight 0.8 and
+  hip/thigh/shank standard deviations of 0.15/0.30/0.40 rad. The existing
+  velocity tracking gate applies to both terms.
+- Standing on flat ground penalizes unequal vertical force shares
+  (`stand_load_balance`, −0.5) and shares below 10% per foot
+  (`stand_foot_support`, −0.3). A smooth braking gate fades from full
+  weight at 0.10 m/s to zero at 0.50 m/s using planar speed plus absolute
+  yaw rate times 0.25 m. Foot slip retains its original weight of −0.1.
+
+In TensorBoard, compare `task/flat_low_speed_draws` with
+`task/flat_command_draws` over the same window to measure the sampling mix.
+`task/flat_low_speed_fraction` measures occupancy per control step.
+`task/flat_standing_min_load_share` averages the lightest foot's share
+across flat standing rows, returning zero when no such rows exist.
+
+New training and training resumed from a pre-change snapshot enable these
+settings by default. Use `--flat-walk-enabled False` for the original
+behavior. New snapshots store the selected flag. Playback of old snapshots
+preserves the original sampling and scores.
 
 From `Train/Nazarite`, launch the flat task with
 `uv run python Nazarite-src/scripts/train_xz2_supermimic.py Nazarite-XZ2-SuperMimic-Flat --device cuda:0 --num-envs 1024`.

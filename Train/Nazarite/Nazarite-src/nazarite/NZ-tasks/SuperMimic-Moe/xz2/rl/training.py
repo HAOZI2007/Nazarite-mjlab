@@ -6,30 +6,35 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, fields
-from datetime import datetime
-from importlib.metadata import version
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import time
+from dataclasses import asdict, fields
+from datetime import datetime
+from importlib.metadata import version
+from pathlib import Path
 
 import torch
 import yaml
+
 from mjlab.utils.torch import configure_torch_backends
 
-from ...common.supermimic.config import ExecutionConfig, RUNNER_RUNTIME_FIELDS
-from ...common.supermimic.runtime import configure_compile_cache, configure_cuda_libdevice
-
-from ..config.loading import (
-    apply_settings as _apply_settings, read_settings as _read_settings,
+from ...common.supermimic.config import RUNNER_RUNTIME_FIELDS, ExecutionConfig
+from ...common.supermimic.runtime import (
+    configure_compile_cache,
+    configure_cuda_libdevice,
 )
-from ..config.train_cfg import SuperMimicTrainConfig, TASK_MODES
+from ..config.loading import (
+    apply_settings as _apply_settings,
+)
+from ..config.loading import (
+    read_settings as _read_settings,
+)
+from ..config.train_cfg import TASK_MODES, SuperMimicTrainConfig
 from ..config.xz2_supermimic_config import XZ2SuperMimicCfg
 from .runner import algorithm_config, make_xz2_supermimic_runner
-
 
 # ---------- 参数与任务配置 ----------
 
@@ -43,8 +48,10 @@ def _resolve_task_config(task_id: str, args: SuperMimicTrainConfig):
     if source is not None:
         sections = set(cfg.to_dict())
         # 完整快照可能主动删去地形家族等字典键，恢复时不得补回默认内容。
-        complete = snapshot or sections.issubset(settings)
+        complete = snapshot or (sections - {"flat_walk_enabled"}).issubset(settings)
         _apply_settings(cfg, settings, replace_mappings=complete)
+    if args.flat_walk_enabled is not None:
+        cfg.flat_walk_enabled = args.flat_walk_enabled
     cfg.terrain.mode = TASK_MODES[task_id]
     if not args.continue_run:
         cfg.algo.lr_decay_start_iteration = 0
@@ -131,6 +138,7 @@ def launch_training(task_id: str, args: SuperMimicTrainConfig) -> Path:
               f"real_avg={real_avg:g}, imag_steps_per_real={imag_steps / real_avg:g}, "
               f"wm_windows_per_real={wm_windows / real_avg:g}, "
               f"wall_finetune={cfg.terrain.high_wall_finetune}, "
+              f"flat_walk_enabled={cfg.flat_walk_enabled}, "
               f"lr={cfg.algo.learning_rate:g}, lr_final_frac={cfg.algo.lr_final_frac:g}, "
               f"lr_decay_start={cfg.algo.lr_decay_start_iteration}, "
               f"lr_decay_iterations={cfg.algo.lr_decay_iterations}, "

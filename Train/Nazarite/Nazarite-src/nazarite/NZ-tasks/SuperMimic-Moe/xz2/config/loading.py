@@ -88,6 +88,8 @@ def load_inference_config(path: Path) -> XZ2SuperMimicCfg:
     """旧检查点播放和导出沿用当时未限速的物理条件。"""
     settings, _ = read_settings(path)
     cfg = XZ2SuperMimicCfg()
+    # 旧快照仅在续训时采用新默认值，播放和评估复现当时的命令与评分。
+    cfg.flat_walk_enabled = False
     apply_settings(cfg, settings, replace_mappings=True)
     if "velocity_limit" not in settings.get("control", {}):
         cfg.control.velocity_limit = None

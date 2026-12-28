@@ -8,20 +8,23 @@ from mjlab.utils.lab_api.math import wrap_to_pi
 from .state_spec import (
     COMMAND_OVERRIDE,
     COMMAND_TIMER,
+    CONTEXT_FLAT_TERRAIN,
     CONTEXT_FORWARD_ONLY_TERRAIN,
+    CONTEXT_RANGES,
     FORWARD,
     HEADING_TARGET,
     STANDING,
 )
 
 
-def sample_commands(cfg, context, yaw):
+def sample_commands(cfg, context, yaw, *, flat_walk_enabled=True):
     """保留全向采样，并给前向样本和窄障碍地块设置前进命令。"""
-    bounds = context[:, 19:25].reshape(-1, 3, 2)
+    bounds = context[:, CONTEXT_RANGES].reshape(-1, 3, 2)
     random = torch.rand_like(bounds[..., 0])
     command = bounds[..., 0] + random * (bounds[..., 1] - bounds[..., 0])
     heading = cfg.heading_range[0] + torch.rand_like(yaw) * (cfg.heading_range[1] - cfg.heading_range[0])
-    standing = torch.rand_like(yaw) <= cfg.rel_standing_envs
+    draw = torch.rand_like(yaw)
+    standing = draw <= cfg.rel_standing_envs
     forward = torch.rand_like(yaw) <= cfg.rel_forward_envs
     forced_forward = context[:, CONTEXT_FORWARD_ONLY_TERRAIN].bool()
     standing &= ~forced_forward
@@ -34,6 +37,22 @@ def sample_commands(cfg, context, yaw):
         torch.empty_like(yaw).uniform_(*cfg.forward_only_speed_range),
         speed,
     )
+    if flat_walk_enabled:
+        # 共用同一分类随机数，避免站立分支再次稀释两个直行概率。
+        flat = context[:, CONTEXT_FLAT_TERRAIN].bool() & ~forced_forward
+        slow_end = cfg.rel_standing_envs + cfg.rel_low_speed_envs
+        straight_end = slow_end + cfg.rel_flat_forward_envs
+        standing = torch.where(flat, draw < cfg.rel_standing_envs, standing)
+        forward = torch.where(flat, ~standing & (draw < straight_end), forward)
+        lo, hi = cfg.low_speed_range
+        normal_lo, normal_hi = cfg.flat_forward_speed_range
+        # 直行分支不使用原来的 vx，复用独立的均匀随机数，不改变非平地随机序列。
+        flat_speed = torch.where(
+            draw < slow_end,
+            lo + random[:, 0] * (hi - lo),
+            normal_lo + random[:, 0] * (normal_hi - normal_lo),
+        )
+        speed = torch.where(flat, flat_speed, speed)
     command = torch.stack(
         (
             torch.where(forward, speed, command[:, 0]),
@@ -58,10 +77,12 @@ def heading_command(cfg, command, yaw, heading, standing, forward=None):
     return torch.where(standing[:, None].bool(), torch.zeros_like(result), result)
 
 
-def advance_commands(cfg, state, physical, dt):
+def advance_commands(cfg, state, physical, dt, *, flat_walk_enabled=True):
     """在终点yaw刷新下一决策命令；固定覆盖命令不受heading重写。"""
     memory = state.memory
-    sampled, timer, heading, standing, forward = sample_commands(cfg, state.context, physical[:, 72])
+    sampled, timer, heading, standing, forward = sample_commands(
+        cfg, state.context, physical[:, 72], flat_walk_enabled=flat_walk_enabled
+    )
     expired = memory[:, COMMAND_TIMER] - dt <= 0.0
     command = torch.where(expired[:, None], sampled, state.command)
     timer = torch.where(expired, timer, memory[:, COMMAND_TIMER] - dt)

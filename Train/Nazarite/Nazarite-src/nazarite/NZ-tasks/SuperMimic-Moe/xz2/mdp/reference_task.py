@@ -90,6 +90,7 @@ class XZ2ReferenceTaskModel:
         )
         if not 0 < cfg.reward.stuck_temperature < float("inf"):
             raise ValueError("stuck_temperature must be finite and positive")
+        cfg.validate_flat_walk()
         self.kinematics = XZ2Kinematics(device=str(self.device))
         self.observation_term_dims = type(self).observation_term_dims + (
             (2,) if cfg.experiment.actor_phase else ()
@@ -113,7 +114,12 @@ class XZ2ReferenceTaskModel:
                     getattr(cfg.reward.posture, name)[joint.split("_")[1]]
                     for joint in JOINT_NAMES
                 ]
-                for name in ("std_standing", "std_walking", "std_running")
+                for name in (
+                    "std_standing",
+                    "std_walking",
+                    "std_running",
+                    "std_flat_walking",
+                )
             ]
         )
         self.gait_offsets = self.default_joint_pos.new_tensor(
@@ -442,7 +448,10 @@ class XZ2ReferenceTaskModel:
     def initialize_state(self, physical: Tensor, context: Tensor) -> TaskState:
         """重置命令及全部确定性记忆；接触计时与来源传感器一样从零开始。"""
         command, timer, heading, standing, forward = sample_commands(
-            self.cfg.commands, context, physical[:, 72]
+            self.cfg.commands,
+            context,
+            physical[:, 72],
+            flat_walk_enabled=self.cfg.flat_walk_enabled,
         )
         memory = physical.new_zeros((physical.shape[0], MEMORY_DIM))
         memory[:, COMMAND_TIMER] = timer
@@ -489,7 +498,11 @@ class XZ2ReferenceTaskModel:
         """真实端读取子步计时；想象端默认使用受监督接触概率。"""
         clock = state.memory[:, ELAPSED_TIME] + self.dt
         command, timer, heading, standing, forward = advance_commands(
-            self.cfg.commands, state, next_physical, self.dt
+            self.cfg.commands,
+            state,
+            next_physical,
+            self.dt,
+            flat_walk_enabled=self.cfg.flat_walk_enabled,
         )
         if contact_times is None:
             contact = (

@@ -9,7 +9,6 @@ from pathlib import Path
 
 from nazarite.tasks.xz2.supermimic import XZ2_SUPERMIMIC_TASKS
 
-
 TASK_MODES = XZ2_SUPERMIMIC_TASKS
 
 
@@ -29,6 +28,8 @@ class SuperMimicTrainConfig:
     """余弦衰减持续轮数，专项微调从加载的轮次起算。"""
     wall_finetune: bool = False
     """从 Rough 检查点启动高墙分级微调和新的余弦周期，后续普通续训沿用快照。"""
+    flat_walk_enabled: bool | None = None
+    """覆盖平地采样和奖励。旧快照续训默认开启，显式传 False 可沿用旧行为。"""
     save_interval: int | None = None
     """覆盖runner保存间隔；最后一轮也保存，塌缩护栏预警时跳过该保存点。"""
     log_interval: int | None = None
