@@ -12,6 +12,7 @@ dependencies = [
   "mjlab[cu128]",
   "onnxruntime>=1.19.0",
   "pynput>=1.8.2",
+  "rtree>=1.4.1",
 ]
 
 # mjlab discovers custom environments through this entry-point group.
@@ -33,6 +34,7 @@ where = ["Nazarite-src"]
 include = ["nazarite*"]
 
 [tool.setuptools.package-data]
+"*" = ["assets/terrains/proof_parkour_*.npz"]
 "nazarite.WMP.common.rl.reference_dreamer" = ["*.yaml", "*.md", "*.txt"]
 
 [tool.uv]

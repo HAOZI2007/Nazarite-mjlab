@@ -1,0 +1,19 @@
+{
+  "env": {"num_envs": 20},
+  "algo": {
+    "replay_capacity": 48,
+    "wm_updates": 1,
+    "wm_batch": 16,
+    "imag_batch": 16,
+    "horizon": 4,
+    "critic_epochs": 1,
+    "critic_minibatches": 2,
+    "compile_imagination": false
+  },
+  "runner": {
+    "max_iterations": 1,
+    "metric_interval": 1,
+    "cuda_graph": false,
+    "wm_compile": false
+  }
+}
